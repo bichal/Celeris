@@ -27,11 +27,11 @@
         {
           "name": "celeris-1.21.1-fabric-0.3.2.jar",
           "url": "celeris-1.21.1-fabric-0.3.2.jar",
-          "size": 2175353,
-          "sha512": "c3d3c1625374ee3e56fdb39af7ddacaf9004e3350a77117a066785f4eebad8a6e1de16ff5d34ad039d8c6e9a75f288fa9b5ebf5b698e27cc3574c3352f55441d",
-          "sha256": "69510eea4af77860d5a459ab89d7ad645641944a72fedba6bdeede9cff08ef88",
-          "sha1": "dad970ff5bcd912a162b13ce8e22d4ad96525f4b",
-          "md5": "8a63553257605243516ffc5e162aa9ec"
+          "size": 2175359,
+          "sha512": "c441830c64bb79090b5d0c3f22f02a9137bb59d7c37d10f84284faba7d5b2c4bb53a3ed25f5f34117cb2d915b585387a1863d6bc2b78ab871cbf641e3cf97a0e",
+          "sha256": "4c213d2ccc54f6f393fd35ff6b04399920a05bf069da45465868c93614be7579",
+          "sha1": "e5a47a381ddc6d64b193c72223c098962d4b5cd0",
+          "md5": "f9490a5f3948fa7ef056538e8d271b0c"
         }
       ]
     },
@@ -64,11 +64,11 @@
         {
           "name": "celeris-1.21.1-fabric-0.3.2.jar",
           "url": "celeris-1.21.1-fabric-0.3.2.jar",
-          "size": 2175353,
-          "sha512": "c3d3c1625374ee3e56fdb39af7ddacaf9004e3350a77117a066785f4eebad8a6e1de16ff5d34ad039d8c6e9a75f288fa9b5ebf5b698e27cc3574c3352f55441d",
-          "sha256": "69510eea4af77860d5a459ab89d7ad645641944a72fedba6bdeede9cff08ef88",
-          "sha1": "dad970ff5bcd912a162b13ce8e22d4ad96525f4b",
-          "md5": "8a63553257605243516ffc5e162aa9ec"
+          "size": 2175359,
+          "sha512": "c441830c64bb79090b5d0c3f22f02a9137bb59d7c37d10f84284faba7d5b2c4bb53a3ed25f5f34117cb2d915b585387a1863d6bc2b78ab871cbf641e3cf97a0e",
+          "sha256": "4c213d2ccc54f6f393fd35ff6b04399920a05bf069da45465868c93614be7579",
+          "sha1": "e5a47a381ddc6d64b193c72223c098962d4b5cd0",
+          "md5": "f9490a5f3948fa7ef056538e8d271b0c"
         }
       ]
     },
@@ -84,11 +84,11 @@
         {
           "name": "celeris-1.21.1-fabric-0.3.2-sources.jar",
           "url": "celeris-1.21.1-fabric-0.3.2-sources.jar",
-          "size": 2094515,
-          "sha512": "76c538827c9a723d709cff0de902b4631a63793e74b2d07f1337f50edbae04a19a7074c001eedc328e860fd242caf1c35e8c63e5a5f927053b6d84abb00cd0f7",
-          "sha256": "5e164aaacc1e60a422eb171cb279d0c698ce253d1b0634f8127c9a0049fe6875",
-          "sha1": "96b1c938c4eb5dad30a7c8b8cc5740b3a0add4a7",
-          "md5": "0119e3cb8ec869ba46e3f927bf91e509"
+          "size": 2094521,
+          "sha512": "30e8f1236c30d0046eb08bf06170092091a07f8dabcdc17204a279cd058ba02a6ad8f73fe580f0f5dfea36140767b66f1d3aec884baab1e1a9e8bdfdbd9b1809",
+          "sha256": "4006822ab62e0d6072605ab2724fe66e43f336930a8632172a0d2f5bbe4a3ceb",
+          "sha1": "359891da1a14e6f9b33b97dd417b8f7522dae1dd",
+          "md5": "e2cb435e5326fc7532b3e868c6a674e5"
         }
       ]
     }

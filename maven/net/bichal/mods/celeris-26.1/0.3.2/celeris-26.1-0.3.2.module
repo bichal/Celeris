@@ -27,11 +27,11 @@
         {
           "name": "celeris-26.1-0.3.2.jar",
           "url": "celeris-26.1-0.3.2.jar",
-          "size": 2162823,
-          "sha512": "1b7ef046fec0fbd5ffd2946a28c277fe7affe6fa94042dc390d5eece1f85fc86565947be626dcd3e9199f6428fd2e282bacc81028814dba0e176e8202ecf3157",
-          "sha256": "aa3f6396eb7ccc9cfda57fb63111c2385eea6c6947224e313a17b60ba9c863c6",
-          "sha1": "efdafc0a6ca0fa208c80e0b34e12e46bd151ae7a",
-          "md5": "92b6e108fb1ed255ae56ac835a8fba51"
+          "size": 2162829,
+          "sha512": "dc9e231b35b8108f565b26645cb1c801ffeeb0b67da9b76245576bdf2132c8bcd9fe91e7f1357f03f3c91e8a21c553eb1e4e11c8b259ef01d53bc4aab1854afa",
+          "sha256": "054e596a525727f01b98c48fab79256ad3c170bcd9cf4b90f601f9c649770497",
+          "sha1": "2593ce7d297fa45d04ca13785433e02c8a9c0722",
+          "md5": "4ee569fd6ce36bbe8bcd93c1014e2f01"
         }
       ]
     },
@@ -48,11 +48,11 @@
         {
           "name": "celeris-26.1-0.3.2.jar",
           "url": "celeris-26.1-0.3.2.jar",
-          "size": 2162823,
-          "sha512": "1b7ef046fec0fbd5ffd2946a28c277fe7affe6fa94042dc390d5eece1f85fc86565947be626dcd3e9199f6428fd2e282bacc81028814dba0e176e8202ecf3157",
-          "sha256": "aa3f6396eb7ccc9cfda57fb63111c2385eea6c6947224e313a17b60ba9c863c6",
-          "sha1": "efdafc0a6ca0fa208c80e0b34e12e46bd151ae7a",
-          "md5": "92b6e108fb1ed255ae56ac835a8fba51"
+          "size": 2162829,
+          "sha512": "dc9e231b35b8108f565b26645cb1c801ffeeb0b67da9b76245576bdf2132c8bcd9fe91e7f1357f03f3c91e8a21c553eb1e4e11c8b259ef01d53bc4aab1854afa",
+          "sha256": "054e596a525727f01b98c48fab79256ad3c170bcd9cf4b90f601f9c649770497",
+          "sha1": "2593ce7d297fa45d04ca13785433e02c8a9c0722",
+          "md5": "4ee569fd6ce36bbe8bcd93c1014e2f01"
         }
       ]
     },
@@ -68,11 +68,11 @@
         {
           "name": "celeris-26.1-0.3.2-sources.jar",
           "url": "celeris-26.1-0.3.2-sources.jar",
-          "size": 2091330,
-          "sha512": "3f812fd575934bd6d4a4a2694b1dbd264bd5692f384c61b70506bb15669ae071e364ff69005a2a3d5b7f0b10330389fcec1da4b95348292fddd60e39ecd8b02c",
-          "sha256": "18ef08f62885001eb481dacecb94124e1d04f48bd7e36d418549f31bd2357068",
-          "sha1": "7dce5521d9d436977741c41a8666d11bf6a5efcf",
-          "md5": "7cb37f0c6c61c9197ebc7239661e4bfc"
+          "size": 2091336,
+          "sha512": "198d2817d451a598d739ecb5bfaa802aa71bd6ca7c74d2a0e2073f295aa1e3da3f3c9bf3a8e969b27df9b46ad3deb2122158677dd74884b6ca697e2fa536504f",
+          "sha256": "48b20e0ea34c785da77abd782b5e1acdc4c7b8c3e58bffd5d8e94c8ceb189bad",
+          "sha1": "d06b40c1912960618a97f19875a154807fac9fd3",
+          "md5": "dddeb4fbd99481b85b45e62b72001454"
         }
       ]
     }
