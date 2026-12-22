@@ -93,7 +93,7 @@ Optional JVM flags are on the [wiki](https://github.com/bichal/Celeris/wiki/JVM-
 
 ## 🔧 Native code
 
-Celeris ships two native libraries, built from public source by GitHub Actions on each platform's own runner, from
+Celeris ships two native libraries, built from public source by GitHub Actions, from
 the same tagged commit as every file published here:
 
 - **zstd 1.5.7** (Meta's Zstandard, BSD-3-Clause) and **libdeflate 1.25** (Eric Biggers, MIT), in one library, compiled from the official release tarball and checked against its

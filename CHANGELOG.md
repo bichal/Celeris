@@ -5,6 +5,8 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - Deflate through native libdeflate 1.25 (MIT), built into the same library as zstd: `PayloadCompression` and the deflate
