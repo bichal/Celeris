@@ -5,6 +5,8 @@ import net.bichal.mods.celeris.config.CelerisFabricConfig;
 import net.bichal.mods.celeris.config.CelerisSettings;
 import net.bichal.mods.celeris.config.OtherMods;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.StringWidget;
@@ -66,8 +68,14 @@ public final class CelerisConfigScreen extends Screen {
     public void onClose() {
         CelerisFabricConfig.setCompressionLevel(this.level);
         CelerisFabricConfig.setFastGameCompression(this.fastGameCompression);
-        if (this.minecraft != null) {
-            this.minecraft.setScreen(this.parent);
+        try {
+            Minecraft.getInstance().setScreen(this.parent);
+        } catch (NoSuchMethodError moved) { // from 26.2 on
+            try {
+                Gui.class.getMethod("setScreen", Screen.class).invoke(Minecraft.getInstance().gui, this.parent);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("this version of Minecraft shows screens in another way", e);
+            }
         }
     }
 

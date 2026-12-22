@@ -17,6 +17,10 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 - Native test `deflate_check`, and `NativeDeflateTest` and `GameCompressionTest`: libdeflate against the JDK, and what the
   setting does against the game's own classes.
 
+### Fixed
+
+- Fabric, from Minecraft 26.2 on: closing the settings screen crashed the game, which shows screens in another way there.
+
 ## [0.3.2] - 2026-11-25
 
 ### Added
