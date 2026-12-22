@@ -17,8 +17,8 @@ add_to_runtime = true
 # Native libraries, staged from natives/<os>/<arch>/ into the jar as
 # natives/<os>-<arch>/ by bichal-build-logic (collectNatives).
 #
-# zstd: Zstandard 1.5.7 built from its official release tarball (native/zstd,
-# pinned by SHA-256) on each platform's CI runner, renamed inside the jar to the
+# zstd: Zstandard 1.5.7 and libdeflate 1.25, built from their official release tarballs into one library
+# (native/zstd, pinned by SHA-256) on each platform's CI runner, renamed inside the jar to the
 # names the loader looks for. Platforms without a runner use deflate (pure Java).
 # Optional for local builds (no binary: deflate); CI builds every platform and its
 # strict check refuses a release jar without them.
@@ -45,7 +45,7 @@ required = false
 # its notice and license go into NOTICE. Code and asset licenses: [legal] in
 # the common TOML.
 [legal.third_party]
-components = ["zstd"]
+components = ["zstd", "libdeflate"]
 
 # Releases and descriptions (bichal-build-logic/publishing). README.md is the
 # description on GitHub, Modrinth and CurseForge. Per-system jars (only that

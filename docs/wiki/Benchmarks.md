@@ -113,6 +113,33 @@ that also carries the physics kernel and every platform's natives. Packets betwe
 clients and servers on different Java versions always agree; zstd is for mods' own data (saves, caches, bulk
 transfers).
 
+## Deflate, for packets and chunks
+
+Network payloads stay in deflate, which every peer reads. Celeris writes and reads it with native libdeflate 1.25 where
+there is a library for the system, and with the JDK's zlib otherwise. Pieces of real chunk data (Minecraft 1.21.1, seed
+42), µs per call from Java, best of nine rounds, measured on 2026-12-22 on a 4 vCPU cloud VM that was doing other work
+at the same time, so read the ratios and not the times:
+
+| Bytes | Level 1: JDK | Level 1: native | Level 6: JDK | Level 6: native | Inflate: JDK | Inflate: native |
+|---|---|---|---|---|---|---|
+| 300 | 6.4 (100 B) | 7.2 (99 B) | 8.6 (99 B) | 10.0 (99 B) | 1.6 | 1.4 |
+| 1,000 | 19.1 (177 B) | 11.8 (165 B) | 27.0 (159 B) | 15.8 (153 B) | 5.4 | 4.6 |
+| 3,000 | 37.3 (575 B) | 20.0 (530 B) | 75.6 (493 B) | 32.3 (493 B) | 12.1 | 5.9 |
+| 12,000 | 117.5 (2,324 B) | 63.2 (2,100 B) | 331.2 (1,928 B) | 119.6 (1,943 B) | 49.1 | 19.9 |
+
+Below about 800 bytes there is nothing to gain, so payloads under 1 KiB go to the JDK.
+
+With `fastGameCompression` on, the game's own chunks take the same path. The 700 chunks around the spawn of that world,
+13 KB each on average:
+
+| | JDK (the game) | Native |
+|---|---|---|
+| Save one chunk | 287 µs, 1,360 KB for all | 115 µs, 1,333 KB for all |
+| Load one chunk | 54 µs | 31 µs |
+
+This work happens on the game's I/O threads, so it shows as faster saving and loading and as free CPU, not as a shorter
+tick.
+
 ## Batch physics
 
 ![Physics time per tick](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/physics.png)

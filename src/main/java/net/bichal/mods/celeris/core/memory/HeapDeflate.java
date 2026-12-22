@@ -6,15 +6,16 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 /**
- * Deflate on heap arrays with per-thread reusable state: one
- * {@link Deflater} per level in use, one {@link Inflater}, and scratch
- * arrays. Creating a Deflater allocates and initializes about 256 KB of zlib
+ * Deflate on heap arrays: through native libdeflate where there is one
+ * ({@link NativeDeflate}), and otherwise through the JDK with per-thread
+ * reusable state: one {@link Deflater} per level in use, one
+ * {@link Inflater}, and scratch arrays. Creating a Deflater allocates and initializes about 256 KB of zlib
  * state, more than compressing a typical packet costs, so reusing them is the
  * main saving here. Used by {@code PayloadCompression} for the network format
  * and by {@link DeflateCompressionCodec}.
  *
- * <p>The format is the JDK's default zlib stream, exactly what earlier
- * versions produced, so older peers read it and vice versa. Deflaters and
+ * <p>The format is the JDK's default zlib stream, so older peers read it and
+ * vice versa. Deflaters and
  * Inflaters free their native memory through their own cleaners when a thread
  * (and so its state) goes away.
  */
@@ -61,6 +62,11 @@ public final class HeapDeflate {
             return null;
         }
         State state = STATE.get();
+        if (src.length >= NativeDeflate.MIN_COMPRESS_BYTES && NativeDeflate.available()) {
+            byte[] out = state.out(limit);
+            int written = NativeDeflate.compress(src, 0, src.length, out, 0, limit, deflateLevel);
+            return written > 0 ? Arrays.copyOf(out, written) : null;
+        }
         Deflater deflater = state.deflater(deflateLevel);
         try {
             deflater.setInput(src);
@@ -87,6 +93,13 @@ public final class HeapDeflate {
      * @throws IllegalStateException if the data is malformed, truncated, or longer than {@code dst}
      */
     public static void inflateExactly(byte[] src, byte[] dst) {
+        if (NativeDeflate.available()) {
+            int written = NativeDeflate.decompress(src, 0, src.length, dst, 0, dst.length);
+            if (written == dst.length) {
+                return;
+            }
+            // The JDK says what is wrong with it: truncated, too long or malformed.
+        }
         State state = STATE.get();
         Inflater inflater = state.inflater;
         try {

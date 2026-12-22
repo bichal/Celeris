@@ -9,9 +9,11 @@ import java.util.zip.Inflater;
 
 /**
  * Deflate codec: the network format ({@link CelerisCodecs#wireCodec()}) and
- * the local fallback when native zstd is unavailable. Needs no preview
- * features, no incubator modules and no library of Celeris's own, only
- * {@code java.util.zip} (native zlib inside the JDK).
+ * the local fallback when native zstd is unavailable. Uses native libdeflate
+ * ({@link NativeDeflate}) where the library loads and the backend has raw
+ * addresses. Without it, it needs no preview features, no incubator modules
+ * and no library of Celeris's own, only {@code java.util.zip} (native zlib
+ * inside the JDK).
  *
  * <p>Deflaters and Inflaters are reused per thread ({@link HeapDeflate}), and
  * when the backend offers {@link MemoryBackend#byteBuffer} views (the heap
@@ -37,6 +39,17 @@ final class DeflateCompressionCodec implements CompressionCodec {
     public long compress(MemoryBackend backend, long dstHandle, long dstCapacity, long srcHandle, long srcOffset, long srcSize, int level) {
         int srcLength = Math.toIntExact(srcSize);
         int capacity = (int) Math.min(dstCapacity, Integer.MAX_VALUE);
+        if (srcLength >= NativeDeflate.MIN_COMPRESS_BYTES && NativeDeflate.available()) {
+            long src = backend.rawAddress(srcHandle, srcOffset, srcLength);
+            long dst = backend.rawAddress(dstHandle, 0L, capacity);
+            if (src != 0L && dst != 0L) {
+                int written = NativeDeflate.compress(src, srcLength, dst, capacity, HeapDeflate.deflateLevel(level));
+                if (written == 0) {
+                    throw overflow(dstCapacity, srcSize);
+                }
+                return written;
+            }
+        }
         HeapDeflate.State state = HeapDeflate.state();
         Deflater deflater = state.deflater(HeapDeflate.deflateLevel(level));
         try {
@@ -72,8 +85,7 @@ final class DeflateCompressionCodec implements CompressionCodec {
                 backend.copyFromHeap(dstHandle, 0L, out, 0, written);
             }
             if (!deflater.finished()) {
-                throw new IllegalStateException("Celeris deflate output overflowed the destination buffer (capacity="
-                        + dstCapacity + ", srcSize=" + srcSize + ")");
+                throw overflow(dstCapacity, srcSize);
             }
             return written;
         } finally {
@@ -81,10 +93,26 @@ final class DeflateCompressionCodec implements CompressionCodec {
         }
     }
 
+    private static IllegalStateException overflow(long dstCapacity, long srcSize) {
+        return new IllegalStateException("Celeris deflate output overflowed the destination buffer (capacity="
+                + dstCapacity + ", srcSize=" + srcSize + ")");
+    }
+
     @Override
     public long decompress(MemoryBackend backend, long dstHandle, long dstCapacity, long srcHandle, long srcOffset, long srcSize) {
         int srcLength = Math.toIntExact(srcSize);
         int capacity = (int) Math.min(dstCapacity, Integer.MAX_VALUE);
+        if (NativeDeflate.available()) {
+            long src = backend.rawAddress(srcHandle, srcOffset, srcLength);
+            long dst = backend.rawAddress(dstHandle, 0L, capacity);
+            if (src != 0L && dst != 0L) {
+                int written = NativeDeflate.decompress(src, srcLength, dst, capacity);
+                if (written >= 0) {
+                    return written;
+                }
+                // The JDK says what is wrong with it: truncated, too long or malformed.
+            }
+        }
         HeapDeflate.State state = HeapDeflate.state();
         Inflater inflater = state.inflater;
         try {

@@ -18,6 +18,9 @@ public final class CelerisSettings {
     /** Deflate's fastest level; what Celeris used before the setting existed. */
     public static final int DEFAULT_COMPRESSION_LEVEL = 1;
 
+    /** Key of the setting that puts the game's own compression on native code; see {@link EarlySettings}. */
+    public static final String FAST_GAME_COMPRESSION = "fastGameCompression";
+
     private static final IntSupplier DEFAULTS = () -> DEFAULT_COMPRESSION_LEVEL;
     private static volatile IntSupplier compressionLevel = DEFAULTS;
 

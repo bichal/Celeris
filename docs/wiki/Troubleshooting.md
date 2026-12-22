@@ -23,6 +23,7 @@ The line `Celeris engine working` means Celeris started. Two lines may appear la
 |---|---|---|
 | `Celeris memory backend` | `FFM` | `Unsafe` works without flags on any Java version. `Heap (compat mode)` uses plain Java only, and is the slowest. |
 | `Celeris compression codec` | `zstd` (after `chosen on first use` at startup) | `deflate` is used when zstd is not available. It works too. |
+| `Celeris deflate` (on first use) | `libdeflate` | `the JDK's` is used when there is no native library for your system. It works too, slower. |
 | `Celeris physics engine` | `java`, or a name that starts with `native` | `java` is the Java kernel, the default. A mod that asks for the native kernel (Velox does) gets a name that starts with `native`. |
 
 ## Common problems

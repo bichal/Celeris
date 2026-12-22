@@ -25,6 +25,11 @@ Celeris is made of two kinds of content, each under its own license.
    official 1.5.7 release source (zstd-1.5.7.tar.gz, SHA-256 eb33e5
    1f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3).
    https://github.com/facebook/zstd
+   libdeflate (MIT): part of the native libraries
+   (natives/<os>-<arch>/libzstd, zstd.dll), built by CI from the
+   official 1.25 release source (libdeflate-1.25.tar.gz, SHA-256 fe
+   d5cd22f00f30cc4c2e5329f94e2b8a901df9fa45ee255cb70e2b0b42344477).
+   https://github.com/ebiggers/libdeflate
    Their copyright notices and license texts are in NOTICE.
 
 ----------------------------------------------------------------------

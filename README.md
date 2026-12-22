@@ -26,7 +26,7 @@
 - 🧠 **Less garbage-collector pressure.** Large buffers live in off-heap memory, so big data does not cause GC pauses.
 - 📐 **Vector math.** Bulk number crunching uses the CPU's SIMD units when Java allows it, and plain loops when it
   does not.
-- 🗜️ **Compression.** Native zstd for mods' own data (no JVM flags needed) and deflate for network packets.
+- 🗜️ **Compression.** Native zstd for mods' own data and native deflate for network packets (no JVM flags needed).
 - 📦 **Items in pipes.** Networks that carry items from block to block, with no entity per item, that keep the items
   when pipes are placed, broken or saved.
 - 🔌 **Signal networks.** Redstone-style graphs that only recompute what a change touches.
@@ -84,6 +84,10 @@ is within about 3 % of the build before those checks (measured 2026-10-30). Meth
   - **NeoForge:** Mods → Celeris → Config, or `compressionLevel` in `config/celeris-common.toml`.
   - **Fabric:** with [Mod Menu](https://modrinth.com/mod/modmenu), Mods → Celeris → Config; or `compressionLevel`
     in `config/celeris.properties` (restart after editing it by hand).
+- **Fast game compression** (off by default, experimental): Minecraft's own packets and saved chunks through native
+  deflate too, 1.5 to 3 times faster in the same format. Worlds and other players need nothing. Another mod that
+  replaces the same code, such as Krypton or C2ME, may stop working. `fastGameCompression` in the same files; restart
+  after changing it.
 
 Optional JVM flags are on the [wiki](https://github.com/bichal/Celeris/wiki/JVM-flags).
 
@@ -92,7 +96,7 @@ Optional JVM flags are on the [wiki](https://github.com/bichal/Celeris/wiki/JVM-
 Celeris ships two native libraries, built from public source by GitHub Actions on each platform's own runner, from
 the same tagged commit as every file published here:
 
-- **zstd 1.5.7** (Meta's Zstandard, BSD-3-Clause), compiled from the official release tarball and checked against its
+- **zstd 1.5.7** (Meta's Zstandard, BSD-3-Clause) and **libdeflate 1.25** (Eric Biggers, MIT), in one library, compiled from the official release tarball and checked against its
   SHA-256, plus a few small functions of Celeris's own that let Java 21 call it without extra flags:
   [`native/zstd`](https://github.com/bichal/Celeris/tree/main/native/zstd).
 - **The physics kernel**, Celeris's own C++ code: [`native/`](https://github.com/bichal/Celeris/tree/main/native).
@@ -118,6 +122,7 @@ build the project.
 | Source code | [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html), see [`LICENSE-AGPL`](./LICENSE-AGPL) |
 | Artwork, branding and documentation | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), see [`LICENSE-CC`](./LICENSE-CC) |
 | Zstandard (zstd) (bundled) | [BSD-3-Clause](https://github.com/facebook/zstd), see [`NOTICE`](./NOTICE) |
+| libdeflate (bundled) | [MIT](https://github.com/ebiggers/libdeflate), see [`NOTICE`](./NOTICE) |
 
 **Source code:** you may study, modify and redistribute it under the AGPL; if you run a modified version as a network service, its source must be available to that service's users.
 

@@ -214,7 +214,7 @@ publishing {
 val requireNativeLibraries = (findProperty("requireNative") as String?) == "true"
 val verifyJniSymbols = listOf(
     Triple("verifyJniSymbolsPhysics", "*celeris_physics*", "JniPhysicsKernel"),
-    Triple("verifyJniSymbolsZstd", "*zstd*", "ZstdJniBinding"),
+    Triple("verifyJniSymbolsZstd", "*zstd*", "*JniBinding"),
 ).map { (name, library, loader) ->
     // Read outside the task closure: a closure that touches `rootProject` captures the script object,
     // which the configuration cache cannot serialize.

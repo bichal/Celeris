@@ -44,6 +44,22 @@ set(BUILD_SHARED_LIBS ON)
 set(CMAKE_POLICY_DEFAULT_CMP0194 OLD)
 FetchContent_MakeAvailable(zstd)
 
+# libdeflate: a faster implementation of the deflate format than the JDK's zlib,
+# for network payloads. Linked into the same library, from its official release.
+set(LIBDEFLATE_VERSION 1.25)
+set(LIBDEFLATE_SHA256 fed5cd22f00f30cc4c2e5329f94e2b8a901df9fa45ee255cb70e2b0b42344477)
+FetchContent_Declare(libdeflate
+        URL https://github.com/ebiggers/libdeflate/releases/download/v${LIBDEFLATE_VERSION}/libdeflate-${LIBDEFLATE_VERSION}.tar.gz
+        URL_HASH SHA256=${LIBDEFLATE_SHA256}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+set(LIBDEFLATE_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+set(LIBDEFLATE_BUILD_STATIC_LIB ON CACHE BOOL "" FORCE)
+set(LIBDEFLATE_BUILD_GZIP OFF CACHE BOOL "" FORCE)
+set(LIBDEFLATE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LIBDEFLATE_GZIP_SUPPORT OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(libdeflate)
+set_target_properties(libdeflate_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # CMake's default names for the CI to collect: libzstd.so (not the versioned
 # libzstd.so.1.5.7 symlink chain), zstd.dll, libzstd.dylib.
 set_target_properties(libzstd_shared PROPERTIES
@@ -64,7 +80,13 @@ endif()
 # Celeris's JNI entry points, in the same library: Java 21 without
 # --enable-preview has no FFM, so this is how it reaches zstd there. Plain
 # integer arguments only, so no jni.h (and no JDK) is needed to build it.
-target_sources(libzstd_shared PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/celeris_zstd_jni.c)
+target_sources(libzstd_shared PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/celeris_zstd_jni.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/celeris_deflate_jni.c)
+target_link_libraries(libzstd_shared PRIVATE libdeflate_static)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # libdeflate stays inside: only its JNI entry points are exported.
+    target_link_options(libzstd_shared PRIVATE -Wl,--exclude-libs,ALL)
+endif()
 target_include_directories(libzstd_shared PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Smoke test: the library loads, reports the pinned version, and its JNI entry
@@ -74,3 +96,7 @@ add_executable(zstd_version_check version_check.c)
 target_link_libraries(zstd_version_check PRIVATE libzstd_shared)
 target_include_directories(zstd_version_check PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME zstd_version COMMAND zstd_version_check ${ZSTD_VERSION})
+add_executable(deflate_check deflate_check.c)
+target_link_libraries(deflate_check PRIVATE libzstd_shared)
+target_include_directories(deflate_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME deflate COMMAND deflate_check)

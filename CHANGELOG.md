@@ -5,6 +5,18 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 ## [Unreleased]
 
+### Added
+
+- Deflate through native libdeflate 1.25 (MIT), built into the same library as zstd: `PayloadCompression` and the deflate
+  codec use it for 1 KiB and up. The format is the same, so peers without it, or on an older Celeris, read it and are
+  read. Without the library, or with `-Dceleris.deflate=java`, the JDK's zlib does it as before.
+- `fastGameCompression` (off by default, experimental, needs a restart): the game's own network packets and saved chunks
+  go through it too. On the 700 chunks around a new world's spawn, saving one takes 115 µs instead of 287 and 2 % less
+  space, and loading one 31 µs instead of 54. Its mixins are only applied with the setting on. Another mod that replaces
+  the same code (Krypton, C2ME) may stop working.
+- Native test `deflate_check`, and `NativeDeflateTest` and `GameCompressionTest`: libdeflate against the JDK, and what the
+  setting does against the game's own classes.
+
 ## [0.3.2] - 2026-11-25
 
 ### Added

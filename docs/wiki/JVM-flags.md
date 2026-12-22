@@ -23,6 +23,7 @@ These are for testing and for solving problems. You do not need them normally.
 | Switch | What it does |
 |---|---|
 | `-Dceleris.compatMode=true` | Uses only plain Java code. Slower, but it works everywhere. |
+| `-Dceleris.deflate=java` | Uses Java's own deflate instead of the native one, for network packets. |
 | `-Dceleris.physics.engine=java` | Uses the Java physics kernel, even for a mod that asked for the native one. |
 | `-Dceleris.physics.engine=auto` | Lets every mod use the native physics kernel (JNI first, then FFM, then Java). Without this switch the native kernel runs only for a mod that asks for it, such as Velox. |
 | `-Dceleris.physics.engine=jni` or `ffm` | Lets the native kernel run through that binding only. If it cannot load, the Java kernel takes over. |

@@ -1,4 +1,5 @@
 import net.bichal.mods.celeris.config.CelerisSettings;
+import net.bichal.mods.celeris.core.memory.HeapDeflate;
 import net.bichal.mods.celeris.network.CompressedPayload;
 import net.bichal.mods.celeris.network.PayloadCompression;
 import org.junit.jupiter.api.AfterEach;
@@ -6,7 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Random;
-import java.util.zip.Deflater;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,14 +36,22 @@ class CompressionLevelSettingTest {
         return sb.toString().getBytes();
     }
 
+    /** What {@code level} gives, by whichever deflate is in use, once the JDK has read it back. */
     private static byte[] deflate(byte[] data, int level) {
-        Deflater d = new Deflater(level);
-        d.setInput(data);
-        d.finish();
-        byte[] out = new byte[data.length * 2];
-        int n = d.deflate(out);
-        d.end();
-        return Arrays.copyOf(out, n);
+        byte[] packed = HeapDeflate.deflateIfSmaller(data, level);
+        assertNotNull(packed);
+        Inflater inflater = new Inflater();
+        inflater.setInput(packed);
+        byte[] back = new byte[data.length];
+        try {
+            assertEquals(data.length, inflater.inflate(back));
+        } catch (DataFormatException e) {
+            throw new AssertionError(e);
+        } finally {
+            inflater.end();
+        }
+        assertArrayEquals(data, back);
+        return packed;
     }
 
     @Test

@@ -7,6 +7,7 @@ Some parts of Celeris are written in C and C++, because they run much faster the
 | Library | What it is | Source code |
 |---|---|---|
 | zstd 1.5.7 | Zstandard, a compression library from Meta, released under the BSD 3-Clause license. It is built from the official release, plus a few small Celeris functions so that Java 21 can call it. | [native/zstd](https://github.com/bichal/Celeris/tree/main/native/zstd) |
+| libdeflate 1.25 | A faster version of deflate, the compression Java and Minecraft use, by Eric Biggers, released under the MIT license. It is built from the official release, into the same file as zstd. | [native/zstd](https://github.com/bichal/Celeris/tree/main/native/zstd) |
 | Physics kernel | Celeris's own code that moves batches of items and bodies. | [native](https://github.com/bichal/Celeris/tree/main/native) |
 
 ## How they are built

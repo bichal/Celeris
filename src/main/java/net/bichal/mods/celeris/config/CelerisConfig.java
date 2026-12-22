@@ -12,6 +12,8 @@ public final class CelerisConfig {
 
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.IntValue COMPRESSION_LEVEL;
+    /** Read from the file before this spec is (see {@link EarlySettings}): it decides which mixins are applied. */
+    public static final ModConfigSpec.BooleanValue FAST_GAME_COMPRESSION;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -21,6 +23,13 @@ public final class CelerisConfig {
                 .translation("celeris.configuration.compressionLevel")
                 .defineInRange("compressionLevel", CelerisSettings.DEFAULT_COMPRESSION_LEVEL,
                         CelerisSettings.MIN_COMPRESSION_LEVEL, CelerisSettings.MAX_COMPRESSION_LEVEL);
+        FAST_GAME_COMPRESSION = b.comment("EXPERIMENTAL. The game's own compression on native code too: network packets and saved chunks,",
+                        "1.5 to 3 times faster in the same format, so worlds and other players' games need nothing. It changes",
+                        "how the game does both: another mod that replaces them (Krypton, C2ME) may stop working. Restart the",
+                        "game or server after changing it.")
+                .translation("celeris.configuration.fastGameCompression")
+                .gameRestart()
+                .define(CelerisSettings.FAST_GAME_COMPRESSION, false);
         SPEC = b.build();
     }
 

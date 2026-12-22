@@ -1,0 +1,29 @@
+package net.bichal.mods.celeris.mixin.network;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelHandlerContext;
+import net.bichal.mods.celeris.network.PacketDeflate;
+import net.minecraft.network.CompressionDecoder;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
+
+/** {@code fastGameCompression}: packets received. Only applied with the setting on (CelerisMixinPlugin). */
+@Mixin(CompressionDecoder.class)
+public abstract class CompressionDecoderMixin {
+
+    /** Where the game, having read and checked the declared size, starts reading the compressed data. */
+    @Inject(method = "decode", cancellable = true, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/CompressionDecoder;setupInflaterInput(Lio/netty/buffer/ByteBuf;)V"),
+            locals = org.spongepowered.asm.mixin.injection.callback.LocalCapture.CAPTURE_FAILSOFT)
+    private void celeris$decode(ChannelHandlerContext context, ByteBuf in, List<Object> out, CallbackInfo ci, int size) {
+        ByteBuf data = PacketDeflate.decode(context.alloc(), in, size);
+        if (data != null) {
+            out.add(data);
+            ci.cancel();
+        }
+    }
+}

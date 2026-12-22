@@ -24,22 +24,30 @@ public final class CelerisFabricConfig {
     private static final String COMPRESSION_LEVEL = "compressionLevel";
 
     private static volatile int compressionLevel = CelerisSettings.DEFAULT_COMPRESSION_LEVEL;
+    /^* As the file has it; what applies is what it said when the game started (see {@link EarlySettings}). ^/
+    private static volatile boolean fastGameCompression;
 
     private CelerisFabricConfig() {}
 
     public static void load() {
         Path file = file();
         int level = CelerisSettings.DEFAULT_COMPRESSION_LEVEL;
+        boolean complete = false;
         if (Files.isRegularFile(file)) {
             Properties props = new Properties();
             try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 props.load(in);
                 level = parseLevel(props.getProperty(COMPRESSION_LEVEL), file);
+                String fast = props.getProperty(CelerisSettings.FAST_GAME_COMPRESSION);
+                fastGameCompression = fast != null && Boolean.parseBoolean(fast.trim());
+                complete = fast != null;
             } catch (IOException e) {
                 LOGGER.warn("Could not read {}; using the defaults", file, e);
+                complete = true; // whatever is wrong with it, it may be the player's
             }
-        } else {
-            save(file, level);
+        }
+        if (!complete) {
+            save(file, level); // new, or from before a setting was added
         }
         compressionLevel = level;
         CelerisSettings.compressionLevelSource(() -> compressionLevel);
@@ -51,6 +59,18 @@ public final class CelerisFabricConfig {
         if (clamped != compressionLevel) {
             compressionLevel = clamped;
             save(file(), clamped);
+        }
+    }
+
+    public static boolean fastGameCompression() {
+        return fastGameCompression;
+    }
+
+    /^* Writes it to the file; it applies from the next start on. ^/
+    public static void setFastGameCompression(boolean on) {
+        if (on != fastGameCompression) {
+            fastGameCompression = on;
+            save(file(), compressionLevel);
         }
     }
 
@@ -88,6 +108,12 @@ public final class CelerisFabricConfig {
                 out.write("# 0 sends them uncompressed (least CPU, most bandwidth), 1 is the fastest,\n");
                 out.write("# 9 the smallest packets. Only the sender's level matters.\n");
                 out.write(COMPRESSION_LEVEL + "=" + level + "\n");
+                out.write("\n");
+                out.write("# EXPERIMENTAL. The game's own compression on native code too: network packets and saved chunks,\n");
+                out.write("# 1.5 to 3 times faster in the same format, so worlds and other players' games need nothing. It changes\n");
+                out.write("# how the game does both: another mod that replaces them (Krypton, C2ME) may stop working.\n");
+                out.write("# Needs a restart, from the screen too.\n");
+                out.write(CelerisSettings.FAST_GAME_COMPRESSION + "=" + fastGameCompression + "\n");
             }
         } catch (IOException e) {
             LOGGER.warn("Could not write {}", file, e);

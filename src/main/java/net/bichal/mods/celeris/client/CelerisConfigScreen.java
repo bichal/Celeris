@@ -23,6 +23,7 @@ public final class CelerisConfigScreen extends Screen {
 
     private final Screen parent;
     private int level = CelerisSettings.compressionLevel();
+    private boolean fastGameCompression = CelerisFabricConfig.fastGameCompression();
 
     public CelerisConfigScreen(Screen parent) {
         super(Component.translatable("celeris.configuration.title"));
@@ -32,22 +33,35 @@ public final class CelerisConfigScreen extends Screen {
     @Override
     protected void init() {
         int x = this.width / 2 - WIDTH / 2;
-        int y = this.height / 2 - 30;
+        int y = this.height / 2 - 42;
         addRenderableWidget(new StringWidget(x, y - 24, WIDTH, 9, this.title, this.font));
         LevelSlider slider = new LevelSlider(x, y, WIDTH, 20);
         slider.setTooltip(Tooltip.create(Component.translatable("celeris.configuration.compressionLevel.tooltip")));
         addRenderableWidget(slider);
+        addRenderableWidget(Button.builder(fastGameCompressionLabel(), button -> {
+                    this.fastGameCompression = !this.fastGameCompression;
+                    button.setMessage(fastGameCompressionLabel());
+                })
+                .bounds(x, y + 24, WIDTH, 20)
+                .tooltip(Tooltip.create(Component.translatable("celeris.configuration.fastGameCompression.tooltip")))
+                .build());
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-                .bounds(x, y + 28, WIDTH, 20)
+                .bounds(x, y + 56, WIDTH, 20)
                 .build());
     }
 
     @Override
     public void onClose() {
         CelerisFabricConfig.setCompressionLevel(this.level);
+        CelerisFabricConfig.setFastGameCompression(this.fastGameCompression);
         if (this.minecraft != null) {
             this.minecraft.setScreen(this.parent);
         }
+    }
+
+    private Component fastGameCompressionLabel() {
+        return CommonComponents.optionStatus(Component.translatable("celeris.configuration.fastGameCompression"),
+                this.fastGameCompression);
     }
 
     private static Component levelLabel(int level) {

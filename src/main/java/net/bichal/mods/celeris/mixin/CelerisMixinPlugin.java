@@ -1,15 +1,20 @@
 package net.bichal.mods.celeris.mixin;
 
+import net.bichal.mods.celeris.config.CelerisSettings;
+import net.bichal.mods.celeris.config.EarlySettings;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Decides at Mixin-config-load time (before any class is woven) whether
- * {@code FriendlyByteBufMixin} should be applied. That mixin implements
+ * Decides at Mixin-config-load time (before any class is woven) which mixins
+ * are applied: those of {@code fastGameCompression} only with that setting on,
+ * so without it Celeris changes nothing of the game's, and
+ * {@code FriendlyByteBufMixin} only where it can load. That mixin implements
  * {@code SegmentAccess} and references {@code MemorySegment} in its own
  * signature, so its class file is preview-marked -- it can only be woven
  * on a JVM running with {@code --enable-preview}. This plugin itself must
@@ -19,6 +24,8 @@ import java.util.Set;
 public final class CelerisMixinPlugin implements IMixinConfigPlugin {
 
     private static final String FRIENDLY_BYTE_BUF_MIXIN = "network.FriendlyByteBufMixin";
+    private static final List<String> GAME_COMPRESSION_MIXINS = List.of("network.CompressionEncoderMixin",
+            "network.CompressionDecoderMixin", "storage.RegionFileVersionMixin");
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -61,10 +68,16 @@ public final class CelerisMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public List<String> getMixins() {
-        return isFfmClassLoadable()
-                ? List.of(FRIENDLY_BYTE_BUF_MIXIN)
-                : List.of();
+        List<String> mixins = new ArrayList<>();
+        if (isFfmClassLoadable()) {
+            mixins.add(FRIENDLY_BYTE_BUF_MIXIN);
+        }
+        if (EarlySettings.isOn(CelerisSettings.FAST_GAME_COMPRESSION)) {
+            mixins.addAll(GAME_COMPRESSION_MIXINS);
+        }
+        return mixins;
     }
+
     @Override
     public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
     }

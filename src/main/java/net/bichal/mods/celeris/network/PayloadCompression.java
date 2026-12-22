@@ -8,10 +8,10 @@ import net.bichal.mods.celeris.core.memory.HeapDeflate;
  * payloads, in the network format ({@code CelerisCodecs.wireCodec()}:
  * deflate, so every peer can read it whatever its JVM or platform).
  *
- * <p>Works on the caller's arrays directly with per-thread reusable
- * Deflaters ({@link HeapDeflate}): one compression pass and one copy of the
- * result, with no off-heap staging. The bytes on the wire are the same as in
- * earlier versions, which went through off-heap scratch to produce them.
+ * <p>Works on the caller's arrays directly ({@link HeapDeflate}): one
+ * compression pass and one copy of the result, with no off-heap staging.
+ * Native libdeflate and the JDK write other bytes for the same data, in the
+ * same format, which every version reads.
  */
 public final class PayloadCompression {
 
