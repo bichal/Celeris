@@ -85,9 +85,9 @@ is within about 3 % of the build before those checks (measured 2026-10-30). Meth
   - **Fabric:** with [Mod Menu](https://modrinth.com/mod/modmenu), Mods → Celeris → Config; or `compressionLevel`
     in `config/celeris.properties` (restart after editing it by hand).
 - **Fast game compression** (off by default, experimental): Minecraft's own packets and saved chunks through native
-  deflate too, 1.5 to 3 times faster in the same format. Worlds and other players need nothing. Another mod that
-  replaces the same code, such as Krypton or C2ME, may stop working. `fastGameCompression` in the same files; restart
-  after changing it.
+  deflate too, 1.5 to 3 times faster in the same format. Worlds and other players need nothing. What Krypton
+  or C2ME already do is left to them; another mod that replaces the same code may stop working. `fastGameCompression`
+  in the same files; restart after changing it.
 
 Optional JVM flags are on the [wiki](https://github.com/bichal/Celeris/wiki/JVM-flags).
 

@@ -24,8 +24,9 @@ its native code: the same format, 1.5 to 3 times faster.
 - It is **off** by default. When it is off, Celeris does not touch any of the game's code.
 - Your worlds stay normal worlds. You can turn it off, or remove Celeris, at any time.
 - Other players and servers do not need Celeris.
-- Another mod that replaces the same parts of the game, such as Krypton or C2ME, may stop working. If something breaks,
-  turn it off.
+- With Krypton installed, Celeris leaves the packets to it, and with C2ME, the chunks. The log says so, and on Fabric the
+  settings screen too.
+- Another mod that replaces the same parts of the game may stop working. If something breaks, turn it off.
 - It needs a restart of the game or server.
 - Without a native library for your system, it does nothing.
 

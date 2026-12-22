@@ -15,22 +15,35 @@ class EarlySettingsTest {
     @TempDir
     Path dir;
 
+    private boolean on(String file, String text) throws IOException {
+        return EarlySettings.isOn(Files.writeString(dir.resolve(file), text), "fast");
+    }
+
     @Test
-    void readsEachLoadersFile() throws IOException {
-        assertFalse(EarlySettings.isOn(dir, "fast"), "no file");
-        for (String file : new String[]{"celeris-common.toml", "celeris-local.toml", "celeris.properties"}) {
-            Files.writeString(dir.resolve(file), "#fast = true\ncompressionLevel = 1\nfast = false\n");
-            assertFalse(EarlySettings.isOn(dir, "fast"), file);
-            Files.writeString(dir.resolve(file), "#a comment\n\tfast = true # on\n");
-            assertTrue(EarlySettings.isOn(dir, "fast"), file);
-            assertFalse(EarlySettings.isOn(dir, "ast"), file);
-            Files.delete(dir.resolve(file));
-        }
+    void readsNeoForgesFile() throws IOException {
+        String file = "celeris-common.toml";
+        assertFalse(EarlySettings.isOn(dir.resolve(file), "fast"), "no file");
+        assertFalse(on(file, "#fast = true\ncompressionLevel = 1\nfast = false\n"));
+        assertTrue(on(file, "#a comment\ncompressionLevel = 1\nfast = true\n"));
+        assertTrue(on(file, "\tfast = true # on\n"));
+        assertFalse(on(file, "breakfast = true\n"));
+    }
+
+    /** As {@code CelerisFabricConfig} reads it, so that the settings screen shows what applies. */
+    @Test
+    void readsFabricsFileAsPropertiesDo() throws IOException {
+        String file = "celeris.properties";
+        assertTrue(on(file, "# a comment\ncompressionLevel=1\nfast=true\n"));
+        assertTrue(on(file, "fast: TRUE \n"));
+        assertFalse(on(file, "fast=true # on\n"));
+        assertFalse(on(file, "#fast=true\nfast=false\n"));
     }
 
     @Test
     void anUnreadableFileIsOff() throws IOException {
-        Files.write(dir.resolve("celeris.properties"), new byte[]{(byte) 0xFF, (byte) 0xFE, 'f', 'a', 's', 't', '\n'});
-        assertFalse(EarlySettings.isOn(dir, "fast"));
+        Path file = dir.resolve("celeris.properties");
+        Files.write(file, new byte[]{(byte) 0xFF, (byte) 0xFE, 'f', 'a', 's', 't', '\n'});
+        assertFalse(EarlySettings.isOn(file, "fast"));
+        assertFalse(on("celeris.properties", "fast=true\nother=\\u00zz\n"), "a broken escape");
     }
 }

@@ -84,6 +84,19 @@ public final class DeflateStreams {
      * through the JDK's {@link InflaterInputStream}: it gives what can be read, and then its usual exception.
      */
     public static InputStream inflating(InputStream in) throws IOException {
+        try {
+            return inflated(in);
+        } catch (IOException | RuntimeException | Error e) {
+            try {
+                in.close(); // the caller has nothing to close
+            } catch (IOException suppressed) {
+                e.addSuppressed(suppressed);
+            }
+            throw e;
+        }
+    }
+
+    private static InputStream inflated(InputStream in) throws IOException {
         byte[] packed = in.readAllBytes();
         for (long capacity = Math.max(16 << 10, packed.length * 8L); capacity <= MAX_INFLATED; capacity *= 4) {
             byte[] data = new byte[(int) capacity];

@@ -9,5 +9,8 @@
   "celeris.configuration.compressionLevel.value": "%s: %s",
   "celeris.configuration.compressionLevel.off": "Desactivado",
   "celeris.configuration.fastGameCompression": "Compresión rápida del juego (Experimental)",
-  "celeris.configuration.fastGameCompression.tooltip": "EXPERIMENTAL: los paquetes de red y los chunks guardados del propio juego también se comprimen con código nativo, entre 1,5 y 3 veces más rápido y en el mismo formato. Los mundos y los juegos de otros jugadores no necesitan nada. Otro mod que sustituya alguna de las dos cosas (Krypton, C2ME) puede dejar de funcionar. Reinicia después de cambiarlo."
+  "celeris.configuration.fastGameCompression.leftPackets": "%s ya comprime los paquetes: aquí, solo los chunks",
+  "celeris.configuration.fastGameCompression.leftChunks": "%s ya guarda los chunks: aquí, solo los paquetes",
+  "celeris.configuration.fastGameCompression.leftBoth": "%s y %s ya hacen las dos cosas: queda bloqueado",
+  "celeris.configuration.fastGameCompression.tooltip": "EXPERIMENTAL: los paquetes de red y los chunks guardados del propio juego también se comprimen con código nativo, entre 1,5 y 3 veces más rápido y en el mismo formato. Los mundos y los juegos de otros jugadores no necesitan nada. Otro mod que sustituya alguna de las dos cosas puede dejar de funcionar; lo que ya hacen Krypton o C2ME se les deja a ellos. Reinicia después de cambiarlo."
 }

@@ -111,7 +111,8 @@ public final class CelerisFabricConfig {
                 out.write("\n");
                 out.write("# EXPERIMENTAL. The game's own compression on native code too: network packets and saved chunks,\n");
                 out.write("# 1.5 to 3 times faster in the same format, so worlds and other players' games need nothing. It changes\n");
-                out.write("# how the game does both: another mod that replaces them (Krypton, C2ME) may stop working.\n");
+                out.write("# how the game does both: another mod that replaces them may stop working. What Krypton or C2ME\n");
+                out.write("# already do is left to them.\n");
                 out.write("# Needs a restart, from the screen too.\n");
                 out.write(CelerisSettings.FAST_GAME_COMPRESSION + "=" + fastGameCompression + "\n");
             }

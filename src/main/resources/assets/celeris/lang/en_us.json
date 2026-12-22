@@ -9,5 +9,8 @@
   "celeris.configuration.compressionLevel.value": "%s: %s",
   "celeris.configuration.compressionLevel.off": "Off",
   "celeris.configuration.fastGameCompression": "Fast Game Compression (Experimental)",
-  "celeris.configuration.fastGameCompression.tooltip": "EXPERIMENTAL: the game's own network packets and saved chunks are compressed by native code too, 1.5 to 3 times faster in the same format. Worlds and other players' games need nothing. Another mod that replaces either (Krypton, C2ME) may stop working. Restart after changing it."
+  "celeris.configuration.fastGameCompression.leftPackets": "%s already compresses the packets: only chunks here",
+  "celeris.configuration.fastGameCompression.leftChunks": "%s already saves the chunks: only packets here",
+  "celeris.configuration.fastGameCompression.leftBoth": "%s and %s already do both, so this is locked",
+  "celeris.configuration.fastGameCompression.tooltip": "EXPERIMENTAL: the game's own network packets and saved chunks are compressed by native code too, 1.5 to 3 times faster in the same format. Worlds and other players' games need nothing. Another mod that replaces either may stop working; what Krypton or C2ME already do is left to them. Restart after changing it."
 }

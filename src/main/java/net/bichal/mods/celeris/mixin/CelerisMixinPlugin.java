@@ -2,9 +2,11 @@ package net.bichal.mods.celeris.mixin;
 
 import net.bichal.mods.celeris.config.CelerisSettings;
 import net.bichal.mods.celeris.config.EarlySettings;
+import net.bichal.mods.celeris.config.OtherMods;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +15,8 @@ import java.util.Set;
 /**
  * Decides at Mixin-config-load time (before any class is woven) which mixins
  * are applied: those of {@code fastGameCompression} only with that setting on,
- * so without it Celeris changes nothing of the game's, and
+ * so without it Celeris changes nothing of the game's, and without a mod that
+ * does the same ({@link OtherMods}), and
  * {@code FriendlyByteBufMixin} only where it can load. That mixin implements
  * {@code SegmentAccess} and references {@code MemorySegment} in its own
  * signature, so its class file is preview-marked -- it can only be woven
@@ -24,8 +27,8 @@ import java.util.Set;
 public final class CelerisMixinPlugin implements IMixinConfigPlugin {
 
     private static final String FRIENDLY_BYTE_BUF_MIXIN = "network.FriendlyByteBufMixin";
-    private static final List<String> GAME_COMPRESSION_MIXINS = List.of("network.CompressionEncoderMixin",
-            "network.CompressionDecoderMixin", "storage.RegionFileVersionMixin");
+    private static final List<String> PACKET_MIXINS = List.of("network.CompressionEncoderMixin", "network.CompressionDecoderMixin");
+    private static final String CHUNK_MIXIN = "storage.RegionFileVersionMixin";
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -73,9 +76,21 @@ public final class CelerisMixinPlugin implements IMixinConfigPlugin {
             mixins.add(FRIENDLY_BYTE_BUF_MIXIN);
         }
         if (EarlySettings.isOn(CelerisSettings.FAST_GAME_COMPRESSION)) {
-            mixins.addAll(GAME_COMPRESSION_MIXINS);
+            if (leftTo(OtherMods.packets(), "packets") == null) {
+                mixins.addAll(PACKET_MIXINS);
+            }
+            if (leftTo(OtherMods.chunks(), "chunks") == null) {
+                mixins.add(CHUNK_MIXIN);
+            }
         }
         return mixins;
+    }
+
+    private static String leftTo(String mod, String what) {
+        if (mod != null) {
+            LoggerFactory.getLogger("Celeris").info("fastGameCompression leaves the game's {} to {}, which is installed.", what, mod);
+        }
+        return mod;
     }
 
     @Override

@@ -25,10 +25,9 @@ public final class CelerisConfig {
                         CelerisSettings.MIN_COMPRESSION_LEVEL, CelerisSettings.MAX_COMPRESSION_LEVEL);
         FAST_GAME_COMPRESSION = b.comment("EXPERIMENTAL. The game's own compression on native code too: network packets and saved chunks,",
                         "1.5 to 3 times faster in the same format, so worlds and other players' games need nothing. It changes",
-                        "how the game does both: another mod that replaces them (Krypton, C2ME) may stop working. Restart the",
-                        "game or server after changing it.")
+                        "how the game does both: another mod that replaces them may stop working. What Krypton or C2ME",
+                        "already do is left to them. Restart the game or server after changing it.")
                 .translation("celeris.configuration.fastGameCompression")
-                .gameRestart()
                 .define(CelerisSettings.FAST_GAME_COMPRESSION, false);
         SPEC = b.build();
     }
@@ -42,18 +41,8 @@ public final class CelerisConfig {
                 : CelerisSettings.DEFAULT_COMPRESSION_LEVEL);
     }
 
-    /**
-     * COMMON (loaded on each side, not synced); from NeoForge 26.3 the types are
-     * CLIENT, SYNCED and LOCAL, where LOCAL is what COMMON was. Looked up by name
-     * so one jar runs on both.
-     */
     public static ModConfig.Type type() {
-        for (ModConfig.Type type : ModConfig.Type.values()) {
-            if (type.name().equals("COMMON")) {
-                return type;
-            }
-        }
-        return ModConfig.Type.valueOf("LOCAL");
+        return EarlySettings.type();
     }
 }
 //?}

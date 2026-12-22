@@ -3,6 +3,8 @@
 
 import net.bichal.mods.celeris.config.CelerisFabricConfig;
 import net.bichal.mods.celeris.config.CelerisSettings;
+import net.bichal.mods.celeris.config.OtherMods;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.StringWidget;
@@ -38,15 +40,25 @@ public final class CelerisConfigScreen extends Screen {
         LevelSlider slider = new LevelSlider(x, y, WIDTH, 20);
         slider.setTooltip(Tooltip.create(Component.translatable("celeris.configuration.compressionLevel.tooltip")));
         addRenderableWidget(slider);
-        addRenderableWidget(Button.builder(fastGameCompressionLabel(), button -> {
+        // A mod that already does one of the two keeps it, and one that does both leaves nothing to turn on.
+        String packets = OtherMods.packets(), chunks = OtherMods.chunks();
+        Component left = packets != null && chunks != null
+                ? Component.translatable("celeris.configuration.fastGameCompression.leftBoth", packets, chunks)
+                : packets != null ? Component.translatable("celeris.configuration.fastGameCompression.leftPackets", packets)
+                : chunks != null ? Component.translatable("celeris.configuration.fastGameCompression.leftChunks", chunks) : null;
+        if (left != null) {
+            addRenderableWidget(new StringWidget(this.width / 2 - 155, y + 46, 310, 9, left.copy().withStyle(ChatFormatting.GOLD), this.font));
+        }
+        Button fast = addRenderableWidget(Button.builder(fastGameCompressionLabel(), button -> {
                     this.fastGameCompression = !this.fastGameCompression;
                     button.setMessage(fastGameCompressionLabel());
                 })
                 .bounds(x, y + 24, WIDTH, 20)
                 .tooltip(Tooltip.create(Component.translatable("celeris.configuration.fastGameCompression.tooltip")))
                 .build());
+        fast.active = packets == null || chunks == null;
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-                .bounds(x, y + 56, WIDTH, 20)
+                .bounds(x, y + 60, WIDTH, 20)
                 .build());
     }
 
