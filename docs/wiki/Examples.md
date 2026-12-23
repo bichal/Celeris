@@ -71,11 +71,25 @@ CompressedPayload packed = PayloadCompression.compress(raw);
 byte[] unpacked = PayloadCompression.decompress(packed);
 ```
 
+To send it, put it in a payload of your own. Its codec writes and reads that part:
+
+```java
+public record MapPayload(int mapId, CompressedPayload tiles) implements CustomPacketPayload {
+
+    public static final StreamCodec<ByteBuf, MapPayload> STREAM_CODEC = StreamCodec.composite(
+            ByteBufCodecs.VAR_INT, MapPayload::mapId,
+            CompressedPayload.STREAM_CODEC, MapPayload::tiles,
+            MapPayload::new);
+
+    // type(), and the registration with your loader, are the usual ones.
+}
+```
+
 Notes:
 
 - Data shorter than 256 bytes is kept as it is, because compressing it would not make it smaller.
-- A compressed payload can be up to 1 MiB.
-- Decompressing throws an error if the data would be larger than 8 MiB.
+- The data can be up to 8 MiB, and up to 1 MiB once compressed. `compress` throws an error for more: split it.
+- `decompress` throws an error for a payload that is damaged, or that claims more than 8 MiB.
 
 ## 4. Send a batch of messages with a recorder (advanced)
 

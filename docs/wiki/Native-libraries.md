@@ -20,8 +20,11 @@ The release workflow packs the libraries into the jars and uploads them. The rel
 
 ## What happens if a library does not load
 
-Celeris does not stop. It uses the Java code instead, and the log says which one it chose. See [Troubleshooting](Troubleshooting).
+Celeris does not stop. It uses the Java code instead, and the log says which one it chose. See [Troubleshooting](Troubleshooting.md).
 
-## Known issue
+## Where they are unpacked
 
-Version 0.3.1.1 has a naming problem in its native parts, fixed in 0.3.2. The details are in [Troubleshooting](Troubleshooting#known-issue-in-version-0311).
+Java can only load a library from a file, so Celeris copies it out of the jar: to `celeris/natives` in the cache folder
+of your user (`%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, `~/.cache` on Linux), or to a new temporary
+folder if it cannot write there. Later starts use the same copy, after checking it
+is still the same as the one in the jar. You can delete the folder while the game is closed.

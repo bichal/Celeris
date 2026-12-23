@@ -30,19 +30,19 @@ The line `Celeris engine working` means Celeris started. Two lines may appear la
 
 ### A mod says Celeris is missing
 
-The mod needs Celeris, and it is not installed, or the file is for a different Minecraft version. Download the file for your version from [Requirements and files](Requirements-and-files), and put it in the `mods` folder.
+The mod needs Celeris, and it is not installed, or the file is for a different Minecraft version. Download the file for your version from [Requirements and files](Requirements-and-files.md), and put it in the `mods` folder.
 
 ### The physics engine says java
 
-This is not an error. The Java kernel is the default: the native kernel runs only for a mod that asks for it, or when you start with `-Dceleris.physics.engine=auto`. The native kernel is faster in the kernel itself (1.5 to 2 times), but in a real server the two give the same tick to within noise. See [Benchmarks](Benchmarks).
+This is not an error. The Java kernel is the default: the native kernel runs only for a mod that asks for it, or when you start with `-Dceleris.physics.engine=auto`. The native kernel is faster in the kernel itself (1.5 to 2 times), but in a real server the two give the same tick to within noise. See [Benchmarks](Benchmarks.md).
 
-If a mod should be using the native kernel and the line still says `java`:
+If a mod should be using the native kernel, the line says why it is not, in brackets after `java`:
 
-- Check you did not add `-Dceleris.physics.engine=java`, which overrides the mod.
-
-- On Java 21, add `--enable-preview`. See [JVM flags](JVM-flags).
-- On NeoForge, remove `--enable-native-access` from the arguments if you added it.
-- On Java 25, there is nothing to add. If the line still says `java`, report it with your log.
+- `-Dceleris.physics.engine=java`: you added this argument, and it overrides the mod. Remove it.
+- `compat mode`: the same, with `-Dceleris.compatMode=true`.
+- `no native libraries for ...`: there is none for your system. Android launchers always get the Java kernel.
+- `Bundled native library not found`: you have the Java only file, or the one of another system. Get the normal one.
+- Anything else: report it with your log.
 
 ### I changed a setting, and nothing happened
 
@@ -55,13 +55,11 @@ Check that you took the file that ends in `-fabric.jar`, and that Fabric API is 
 
 ### The server is still slow
 
-Celeris speeds up some parts of the game, not all of them. See [Performance](Performance) to learn what Celeris helps with.
+Celeris speeds up some parts of the game, not all of them. See [Performance](Performance.md) to learn what Celeris helps with.
 
 ## Known issue in version 0.3.1.1
 
-In version 0.3.1.1, the native parts use function names that do not match the Java classes. Java cannot link them, so the native physics kernel and native zstd are not used. Celeris falls back to the FFM path or to Java code, and it keeps working.
-
-Version 0.3.2 fixes this: update Celeris. On 0.3.1.1, `--enable-preview` on Java 21 lets Celeris use the FFM path, so the native physics kernel can run. See [JVM flags](JVM-flags).
+In version 0.3.1.1, the native parts use function names that do not match the Java classes, so Java cannot link them. Celeris falls back to slower code, and it keeps working. Update to 0.3.2 or later.
 
 ## Frequently asked questions
 

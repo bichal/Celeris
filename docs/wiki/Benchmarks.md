@@ -172,7 +172,7 @@ ticks and best of 9 trials of 40 ticks, median of 8 runs that alternate the orde
   with Java, and in the server test above the three engines tie. Celeris therefore runs the Java kernel by default and
   a mod asks for the native one with `CelerisPhysics.allowNative("modid")` when its own work makes it worth it
   (Velox does: it steps thousands of items in a batch). A player can force either with
-  `-Dceleris.physics.engine=java|auto|jni|ffm`. See [Using Celeris in your mod](Using-Celeris-in-your-mod).
+  `-Dceleris.physics.engine=java|auto|jni|ffm`. See [Using Celeris in your mod](Using-Celeris-in-your-mod.md).
 
 Both kernels now refuse items whose position, speed or size is not a finite, plausible number (NaN, infinity,
 1e300, billions of blocks away) and leave them to vanilla, and they compute block coordinates without undefined

@@ -4,24 +4,24 @@ This page is for maintainers.
 
 ## Steps
 
-1. Write the changelog. Copy the latest file in `docs/changelogs/` to a new name, such as `docs/changelogs/0.3.2.md`, and rewrite it.
-2. Set the new version under `[mod]` in `mod.stonecutter.properties.toml`.
-3. Commit and push. Every push runs a dry run. In that CI run, open the `release-preview` artifact and check the pages and files.
-4. Create a tag with the same version, and push it:
+1. Set the new version under `[mod]` in `mod.stonecutter.properties.toml`.
+2. Write what changed for players in `docs/changelogs/VERSION.md`, with the latest file there as a model. In
+   `CHANGELOG.md`, give the changes under *Unreleased* the version and the date.
+3. Commit and push. Every push does a dry run. In that CI run, open the `release-preview` artifact and check the pages
+   and files.
+4. From the `bichal-build-logic` folder, check the release, then start it:
 
 ```bash
-git tag v0.3.2
-git push origin v0.3.2
+./bichal release celeris          # is the changelog there, and is everything committed and in sync?
+./bichal release celeris --push   # the same, then pushes the tag v<version>
 ```
 
-CI then publishes the release to GitHub, Modrinth and CurseForge, and updates the Maven repository. CI fails if the changelog file for the version is missing.
+The tag makes CI build every library and jar, test them, and publish them to GitHub, Modrinth, CurseForge and the
+Maven repository. If one of the sites fails, the others still get theirs, and the *Publish release* workflow
+uploads the files that are missing. The build logic's wiki explains
+[how a release works](https://github.com/bichal/BichalBuildLogic/blob/main/docs/wiki/Publishing.md).
 
-The shared build logic has a command that checks the changelog and the shared files, then pushes the tag. Run it from the bichal-build-logic folder:
+## This wiki
 
-```bash
-./bichal release celeris --push
-```
-
-## Updating the wiki
-
-The pages in `docs/wiki/` are the source for this wiki. The GitHub wiki is a separate git repository, at `https://github.com/bichal/Celeris.wiki.git`. After you change a page, copy the changed files into that repository, commit them, and push.
+The pages are in `docs/wiki/`: edit them there, and not in the wiki. The *Mods* workflow of the build logic brings them here,
+with each release that it starts, or alone with the action *wiki*.

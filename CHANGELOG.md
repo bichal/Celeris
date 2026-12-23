@@ -5,6 +5,45 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 ## [Unreleased]
 
+Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something listed under Removed.
+
+### Added
+
+- `CompressedPayload.STREAM_CODEC`: puts a compressed payload in a payload type of the mod's own.
+- `NativeLibraries.extract(Class, String)`: a mod that depends on Celeris can unpack its own native libraries with it.
+- Android is recognised, and gets the Java paths at once: a library built for desktop Linux does not load there.
+
+### Changed
+
+- `PayloadCompression.compress` refuses more than 8 MiB of data, however small it gets: no receiver accepts it.
+- `PacketPipeline.decodeInbound` throws `IllegalStateException` for a frame that does not decompress to exactly the size
+  given.
+- The FFM, Unsafe and heap backends share their handle table, so they answer a stale handle, a double free and a closed
+  backend alike. A handle is always positive.
+- Why a backend, codec or engine was skipped is logged the same way everywhere, with the real cause and not the
+  reflection error around it.
+
+### Removed
+
+- Celeris's own network channel (`NetworkRegistry`, `PayloadReceiver`, and `CompressedPayload` as a payload type): it
+  gave what it received to nobody. Mods register a payload type of their own, as `example/` does.
+- `CelerisRuntime.forceCompatMode()`: use `-Dceleris.compatMode=true`.
+- `MpscRingBuffer.tryConsume()`, deprecated, which boxed every value: use `tryConsume(long)`.
+
+### Fixed
+
+- `MpscRingBuffer`: an exception in the middle of `tryConsumeBatch` or `tryConsumeBatchIndexed` (an array too small, a
+  callback that throws) stopped the queue for good.
+- Memory leaks when an allocation fails half way: `PacketPipeline` kept a handle it had freed, and physics batches and
+  terrains lost the blocks they already had. Each is one allocation now.
+- `MemoryBus.openChannel` at the same time as `close` could leave the channel allocated.
+- An uncompressed payload that lies about its size was taken as good, and a terrain whose size overflows a `long` too.
+- `VectorOperations.saturatingSubtractBytes` with a negative amount gave another result without SIMD.
+- `TransitDelta` accepted base ticks its readers refuse, or whose operations overflow.
+- Fabric: a malformed `\u` escape in `celeris.properties` stopped the game from starting, and a crash while saving it could leave
+  half a file.
+- `NativeDeflate` accepted negative sizes for memory addresses.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
