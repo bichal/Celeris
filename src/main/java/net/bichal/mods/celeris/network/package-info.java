@@ -1,17 +1,16 @@
 /**
- * Optional native-compression layer for network payloads, on top of
- * NeoForge's standard payload API.
+ * Compression for the payloads of other mods, on top of the loader's own
+ * payload API: Celeris registers no network channel.
  *
- * <p>Start with {@link net.bichal.mods.celeris.network.PayloadCompression}
- * to compress/decompress a {@code byte[]} directly, or {@link
- * net.bichal.mods.celeris.network.NetworkRegistry#sendToServer} / {@link
- * net.bichal.mods.celeris.network.NetworkRegistry#sendToPlayer} to compress
- * and send in one call.
+ * <p>{@link net.bichal.mods.celeris.network.PayloadCompression} turns a
+ * {@code byte[]} into a {@link net.bichal.mods.celeris.network.CompressedPayload}
+ * and back; its codec goes in the mod's own payload type. {@link
+ * net.bichal.mods.celeris.network.TransitDeltaPackets} does the same for {@code
+ * TransitDelta} messages.
  *
- * <p>This is additive to Vanilla's own transport-level compression, not a
- * replacement for it -- worth reaching for on large, already-structured
- * payloads (bulk world data, big inventory syncs, SIMD results), not every
- * packet.
+ * <p>Worth it for large payloads (bulk world data, inventory syncs), sent
+ * once to many players or kept around: the game compresses every packet again
+ * on its way out.
  *
  * @since 0.1.0
  */

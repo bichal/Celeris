@@ -13,8 +13,6 @@ import org.jetbrains.annotations.NotNull;
  * One message to the client: either a {@code PipeSyncMessage} or a Celeris
  * {@code TransitDelta}, compressed with Celeris's {@code PayloadCompression}
  * ({@link CompressedPayload} holds the bytes and says whether they were).
- * Celeris's own channel hands received bytes to nobody, so the example
- * registers a payload type of its own.
  */
 public record PipePayload(boolean delta, CompressedPayload body) implements CustomPacketPayload {
 
@@ -23,10 +21,8 @@ public record PipePayload(boolean delta, CompressedPayload body) implements Cust
 
     public static final StreamCodec<ByteBuf, PipePayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.BOOL, PipePayload::delta,
-            ByteBufCodecs.byteArray(CompressedPayload.MAX_COMPRESSED_PAYLOAD_SIZE), p -> p.body().data(),
-            ByteBufCodecs.BOOL, p -> p.body().compressed(),
-            ByteBufCodecs.VAR_INT, p -> p.body().originalSize(),
-            (delta, data, compressed, size) -> new PipePayload(delta, new CompressedPayload(data, compressed, size)));
+            CompressedPayload.STREAM_CODEC, PipePayload::body,
+            PipePayload::new);
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {

@@ -72,12 +72,13 @@ public final class PayloadCompression {
         return fitsOnWire(packed != null ? new CompressedPayload(packed, true, rawData.length) : uncompressed(rawData, copy));
     }
 
-    /** Fails at the call site, with a clear message, instead of at packet-encode time. */
+    /** Fails at the call site, with a clear message, instead of at packet-encode time or on the other side. */
     private static CompressedPayload fitsOnWire(CompressedPayload payload) {
         if (payload.data().length > CompressedPayload.MAX_COMPRESSED_PAYLOAD_SIZE) {
             throw new IllegalArgumentException("Celeris payload is " + payload.data().length
                     + " bytes on the wire (max " + CompressedPayload.MAX_COMPRESSED_PAYLOAD_SIZE + "); split it");
         }
+        validate(payload);
         return payload;
     }
 
@@ -107,7 +108,7 @@ public final class PayloadCompression {
     /**
      * Reverses {@link #compress}, returning the original bytes.
      *
-     * @throws IllegalArgumentException if the payload declares more than {@link #MAX_DECOMPRESSED_SIZE} bytes
+     * @throws IllegalArgumentException if {@link #validate} refuses it
      * @throws IllegalStateException if the compressed data is malformed or does not decompress to exactly the declared size
      */
     public static byte[] decompress(CompressedPayload payload) {
@@ -120,7 +121,7 @@ public final class PayloadCompression {
      * copy. The payload must not be used again afterwards (not re-sent, not
      * decompressed a second time), since the returned array is its data.
      *
-     * @throws IllegalArgumentException if the payload declares more than {@link #MAX_DECOMPRESSED_SIZE} bytes
+     * @throws IllegalArgumentException if {@link #validate} refuses it
      * @throws IllegalStateException if the compressed data is malformed or does not decompress to exactly the declared size
      */
     public static byte[] decompressOwned(CompressedPayload payload) {
@@ -128,15 +129,11 @@ public final class PayloadCompression {
     }
 
     private static byte[] decompress(CompressedPayload payload, boolean copy) {
+        validate(payload);
         if (!payload.compressed()) {
             return copy ? payload.data().clone() : payload.data();
         }
-        int declared = payload.originalSize();
-        if (declared < 0 || declared > MAX_DECOMPRESSED_SIZE) {
-            throw new IllegalArgumentException("Celeris payload declares " + declared
-                    + " decompressed bytes (max " + MAX_DECOMPRESSED_SIZE + ")");
-        }
-        byte[] result = new byte[declared];
+        byte[] result = new byte[payload.originalSize()];
         HeapDeflate.inflateExactly(payload.data(), result);
         return result;
     }

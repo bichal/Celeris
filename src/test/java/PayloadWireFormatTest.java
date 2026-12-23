@@ -139,4 +139,20 @@ class PayloadWireFormatTest {
             fail(failure[0]);
         }
     }
+
+    @Test
+    void anUncompressedPayloadMustCarryWhatItDeclares() {
+        CompressedPayload lies = new CompressedPayload(new byte[10], false, 11);
+        assertThrows(IllegalArgumentException.class, () -> PayloadCompression.decompress(lies));
+        assertThrows(IllegalArgumentException.class, () -> PayloadCompression.decompressOwned(lies));
+    }
+
+    /** It would shrink to a few kilobytes, and every receiver would refuse it. */
+    @Test
+    void dataNoReceiverAcceptsIsRefusedByTheSender() {
+        byte[] tooLarge = new byte[PayloadCompression.MAX_DECOMPRESSED_SIZE + 1];
+        assertThrows(IllegalArgumentException.class, () -> PayloadCompression.compress(tooLarge));
+        byte[] largest = new byte[PayloadCompression.MAX_DECOMPRESSED_SIZE];
+        assertEquals(largest.length, PayloadCompression.decompress(PayloadCompression.compress(largest)).length);
+    }
 }

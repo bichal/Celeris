@@ -1,9 +1,7 @@
 package net.bichal.mods.celeris_example.payloaddemo;
 
-import net.bichal.mods.celeris.core.memory.PacketPipeline;
 import net.bichal.mods.celeris.network.CompressedPayload;
 import net.bichal.mods.celeris.network.PayloadCompression;
-import net.bichal.mods.celeris.network.NetworkRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
@@ -18,23 +16,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * A real, working demo of {@link PacketPipeline}
- * via the public {@link PayloadCompression} facade: right-click builds a
- * repetitive ~24 KB payload (the kind of data zstd is good at -- bulk
- * world/inventory snapshots, not single small packets), compresses it,
- * decompresses it back, and reports the real numbers in chat.
+ * A working demo of {@link PayloadCompression}: right-click builds a
+ * repetitive ~24 KB payload, compresses it, decompresses it back, and reports
+ * the numbers in chat.
  *
- * <p>This is a local round-trip, not an actual network send -- {@link
+ * <p>This is a local round trip, not a network send: {@link
  * PayloadCompression#compress} returns exactly the {@link CompressedPayload}
- * that would go on the wire via {@link NetworkRegistry},
- * so the byte counts shown here are the real ones, just without an actual
- * client/server hop.
+ * that a mod's own payload type would carry (see {@code PipePayload}), so the
+ * byte counts are the real ones.
  */
 public final class PayloadDemoBlock extends Block {
 
-    private static final int DEMO_PAYLOAD_REPEATS = 512;
+    private static final int DEMO_PAYLOAD_REPEATS = 700;
     private static final byte[] DEMO_PATTERN =
-            "Celeris off-heap zstd compression demo payload. ".getBytes(StandardCharsets.UTF_8);
+            "Celeris payload compression demo. ".getBytes(StandardCharsets.UTF_8);
 
     public PayloadDemoBlock(Properties props) {
         super(props);

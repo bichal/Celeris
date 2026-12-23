@@ -6,8 +6,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 //? if neoforge {
 import net.bichal.mods.celeris.config.CelerisConfig;
-import net.bichal.mods.celeris.network.NetworkRegistry;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 //?}
@@ -15,7 +13,7 @@ import net.neoforged.fml.common.Mod;
 /**
  * Mod entry point on NeoForge (on Fabric: {@code CelerisFabric}). Triggers
  * backend selection (see {@link CelerisRuntime}; the codec, {@code CelerisCodecs}, waits for its
- * first use) and network registration on startup, and registers the config file
+ * first use) on startup, and registers the config file
  * ({@code CelerisConfig}; its screen is {@code CelerisClient}'s); has no state or methods another mod
  * would call directly -- for runtime feature checks, use
  * {@code net.bichal.mods.celeris.api.CelerisFeatures} instead.
@@ -28,11 +26,10 @@ public final class Celeris {
     private static final Logger LOGGER = LoggerFactory.getLogger(Celeris.class);
 
     //? if neoforge {
-    public Celeris(IEventBus modEventBus, ModContainer modContainer) {
+    public Celeris(ModContainer modContainer) {
         modContainer.registerConfig(CelerisConfig.type(), CelerisConfig.SPEC);
         CelerisConfig.install();
         start();
-        modEventBus.addListener(NetworkRegistry::register);
     }
     //?}
 

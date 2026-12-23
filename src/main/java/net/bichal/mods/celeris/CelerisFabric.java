@@ -2,27 +2,18 @@
 /*package net.bichal.mods.celeris;
 
 import net.bichal.mods.celeris.config.CelerisFabricConfig;
-import net.bichal.mods.celeris.network.NetworkRegistry;
-import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.ModInitializer;
 
 /^*
- * Mod entry points on Fabric (fabric.mod.json: "main" and "client"). The same
- * startup as NeoForge's {@link Celeris}: the config file, backend selection,
- * then the network channel.
+ * Mod entry point on Fabric (fabric.mod.json: "main"). The same startup as
+ * NeoForge's {@link Celeris}: the config file, then backend selection.
  ^/
-public final class CelerisFabric implements ModInitializer, ClientModInitializer {
+public final class CelerisFabric implements ModInitializer {
 
     @Override
     public void onInitialize() {
         CelerisFabricConfig.load();
         Celeris.start();
-        NetworkRegistry.register();
-    }
-
-    @Override
-    public void onInitializeClient() {
-        NetworkRegistry.registerClient();
     }
 }
 *///?}
