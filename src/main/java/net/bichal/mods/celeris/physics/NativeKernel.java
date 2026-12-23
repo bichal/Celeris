@@ -28,9 +28,7 @@ final class NativeKernel {
 
     /** Extracts the library for this platform and returns its path. */
     static Path extractLibrary() {
-        return NativeLibraries.extract(NativeLibraries.isWindows() ? "celeris_physics.dll"
-                : NativeLibraries.isMac() ? "libceleris_physics.dylib"
-                : "libceleris_physics.so");
+        return NativeLibraries.extract(NativeKernel.class, System.mapLibraryName("celeris_physics"));
     }
 
     /** Throws unless the library was built for this {@link BodyLayout}. */

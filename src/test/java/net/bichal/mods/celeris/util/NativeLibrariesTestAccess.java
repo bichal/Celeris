@@ -11,6 +11,6 @@ public final class NativeLibrariesTestAccess {
     private NativeLibrariesTestAccess() {}
 
     public static Path extract(String resource, String fileName, Path cacheRoot) {
-        return NativeLibraries.extract(resource, fileName, List.of(cacheRoot));
+        return NativeLibraries.extract(NativeLibrariesTestAccess.class, resource, fileName, List.of(cacheRoot));
     }
 }

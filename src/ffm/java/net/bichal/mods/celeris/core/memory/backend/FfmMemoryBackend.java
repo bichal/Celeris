@@ -5,6 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.Arrays;
 
 /**
  * Fast path: backs every handle with a real {@link MemorySegment}, each in
@@ -20,7 +21,6 @@ import java.lang.invoke.VarHandle;
 @SuppressWarnings({"Since15", "preview", "RedundantSuppression"})
 public final class FfmMemoryBackend implements MemoryBackend {
 
-    private static final int INITIAL_CAPACITY = 64;
     // Aligned layouts (not the _UNALIGNED variants used elsewhere) specifically
     // because VarHandle.getAcquire/setRelease require natural alignment;
     // callers needing acquire/release semantics (MpscRingBuffer's state
@@ -37,22 +37,16 @@ public final class FfmMemoryBackend implements MemoryBackend {
             MethodHandles.memorySegmentViewVarHandle(ValueLayout.JAVA_INT);
     //?}
 
-    // Handle table. Handles are indices into `segments`; each handle owns its
-    // own shared Arena (parallel `arenas` array) so free() reclaims memory
-    // eagerly and any late access through a freed handle fails fast with
-    // IllegalStateException instead of silently reading dead memory.
+    // Handle table (see HandleSlots). Each handle owns its own shared Arena
+    // (parallel `arenas` array) so free() reclaims memory eagerly and any late
+    // access through a freed handle fails fast with IllegalStateException
+    // instead of silently reading dead memory.
     //
-    // Readers never lock: `segments` is a volatile reference to an array that
-    // is only ever published whole (copy-on-grow). Element stores go through
-    // a release-mode VarHandle so a reader that observes the new slot value
-    // also observes the fully-constructed segment. allocate/free are rare and
-    // serialize on `tableLock`; they never block readers.
-    //
-    // Handles are generation-tagged: (generation << 32) | index. A slot's
-    // generation is bumped on free(), so a stale handle whose index has been
-    // reused by a later allocate() fails fast instead of silently aliasing
-    // someone else's memory. Generations stay in [1, 2^31) so handles are
-    // always positive (callers may use negative values as sentinels).
+    // Readers never lock: `table` is a volatile reference to arrays that are
+    // only ever published whole (copy-on-grow). Element stores go through a
+    // release-mode VarHandle, and reads through an acquire one, so a reader
+    // that observes a new segment also observes its generation. allocate/free
+    // are rare and serialize on `tableLock`; they never block readers.
     private static final VarHandle SEGMENT_ELEMENT =
             MethodHandles.arrayElementVarHandle(MemorySegment[].class);
 
@@ -60,73 +54,61 @@ public final class FfmMemoryBackend implements MemoryBackend {
     private record Table(MemorySegment[] segments, int[] generations) {
     }
 
-    private volatile Table table = new Table(new MemorySegment[INITIAL_CAPACITY], new int[INITIAL_CAPACITY]);
-    private Arena[] arenas = new Arena[INITIAL_CAPACITY];
-    private int[] freeList = new int[INITIAL_CAPACITY];
-    private int freeCount;
-    private int nextHandle;
+    private volatile Table table = new Table(
+            new MemorySegment[HandleSlots.INITIAL_CAPACITY], new int[HandleSlots.INITIAL_CAPACITY]);
+    private Arena[] arenas = new Arena[HandleSlots.INITIAL_CAPACITY];
+    private final HandleSlots slots = new HandleSlots();
     private final Object tableLock = new Object();
-    private volatile boolean closed;
-
-    public FfmMemoryBackend() {
-    }
+    private boolean closed;
 
     @Override
     public long allocate(long byteSize, long alignment) {
         Arena arena = Arena.ofShared();
-        MemorySegment segment;
         try {
-            segment = arena.allocate(byteSize, alignment);
-        } catch (RuntimeException | Error e) {
-            arena.close();
-            throw e;
+            return register(arena, arena.allocate(byteSize, alignment));
+        } catch (Throwable t) {
+            arena.close(); // out of memory, or the backend is closed
+            throw t;
         }
+    }
+
+    private long register(Arena arena, MemorySegment segment) {
         synchronized (tableLock) {
             if (closed) {
-                arena.close();
                 throw new IllegalStateException("FfmMemoryBackend is closed");
             }
-            int index = freeCount > 0 ? freeList[--freeCount] : nextHandle++;
+            int slot = slots.peek();
             Table t = table;
-            if (index >= t.segments().length) {
+            if (slot >= t.segments().length) {
                 int newLen = t.segments().length << 1;
-                MemorySegment[] grownSegments = java.util.Arrays.copyOf(t.segments(), newLen);
-                int[] grownGenerations = java.util.Arrays.copyOf(t.generations(), newLen);
-                arenas = java.util.Arrays.copyOf(arenas, newLen);
-                t = new Table(grownSegments, grownGenerations);
-                t.generations()[index] = nextGeneration(t.generations()[index]);
-                t.segments()[index] = segment;
-                arenas[index] = arena;
-                table = t; // volatile publish of the whole table
-            } else {
-                arenas[index] = arena;
-                t.generations()[index] = nextGeneration(t.generations()[index]);
-                // Release store orders the generation write before the segment becomes visible.
-                SEGMENT_ELEMENT.setRelease(t.segments(), index, segment);
+                Table grown = new Table(Arrays.copyOf(t.segments(), newLen), Arrays.copyOf(t.generations(), newLen));
+                arenas = Arrays.copyOf(arenas, newLen);
+                table = t = grown; // volatile publish of the whole table
             }
-            return ((long) t.generations()[index] << 32) | index;
+            slots.take();
+            int generation = HandleSlots.nextGeneration(t.generations()[slot]);
+            arenas[slot] = arena;
+            t.generations()[slot] = generation;
+            // Release store orders the generation write before the segment becomes visible.
+            SEGMENT_ELEMENT.setRelease(t.segments(), slot, segment);
+            return HandleSlots.handle(slot, generation);
         }
     }
 
     @Override
     public void free(long handle) {
-        int h = (int) handle;
+        int slot = HandleSlots.slot(handle);
         Arena arena;
         synchronized (tableLock) {
             Table t = table;
-            if (h < 0 || h >= arenas.length || t.generations()[h] != (int) (handle >>> 32)) {
+            if (slot < 0 || slot >= arenas.length || arenas[slot] == null
+                    || t.generations()[slot] != HandleSlots.generation(handle)) {
                 return; // stale, already freed, or never allocated -- idempotent
             }
-            arena = arenas[h];
-            if (arena == null) {
-                return;
-            }
-            arenas[h] = null;
-            SEGMENT_ELEMENT.setRelease(t.segments(), h, null);
-            if (freeCount == freeList.length) {
-                freeList = java.util.Arrays.copyOf(freeList, freeList.length << 1);
-            }
-            freeList[freeCount++] = h;
+            slots.release(slot);
+            arena = arenas[slot];
+            arenas[slot] = null;
+            SEGMENT_ELEMENT.setRelease(t.segments(), slot, null);
         }
         // Closing a shared arena waits for in-flight accesses on other threads
         // to drain and then unmaps -- done outside the table lock so allocate()
@@ -135,29 +117,22 @@ public final class FfmMemoryBackend implements MemoryBackend {
     }
 
     /**
-     * Raw segment behind {@code handle} (used by native downcalls and the
-     * SIMD lane bridge). Lock-free: one volatile read of the table, then
-     * plain element reads. A plain read is safe here: MemorySegment's state
-     * is final-field-published, and observing a just-freed segment only
-     * reaches its closed shared arena, which throws IllegalStateException.
+     * Raw segment behind {@code handle} (used by native downcalls and the SIMD lane bridge). Lock-free:
+     * one volatile read of the table and one acquire read of its element. A segment freed right after
+     * that has its arena closed, so the access throws {@link IllegalStateException}.
      */
     public MemorySegment segmentOf(long handle) {
         Table t = table;
-        int index = (int) handle;
-        if (index >= 0 && index < t.segments().length) {
-            MemorySegment s = t.segments()[index];
-            if (s != null && t.generations()[index] == (int) (handle >>> 32)) {
+        int slot = HandleSlots.slot(handle);
+        if (slot >= 0 && slot < t.segments().length) {
+            MemorySegment s = (MemorySegment) SEGMENT_ELEMENT.getAcquire(t.segments(), slot);
+            if (s != null && t.generations()[slot] == HandleSlots.generation(handle)) {
                 return s;
             }
         }
         // Covers freed, reused (stale generation), out-of-range, and post-close() handles.
         throw new IllegalStateException("Celeris: access through freed/stale/unknown handle 0x"
                 + Long.toHexString(handle));
-    }
-
-    /** Next generation in [1, 2^31): never 0 (never-allocated), never negative. */
-    private static int nextGeneration(int current) {
-        return current == Integer.MAX_VALUE ? 1 : current + 1;
     }
 
     @Override
@@ -298,8 +273,6 @@ public final class FfmMemoryBackend implements MemoryBackend {
             toClose = arenas;
             arenas = new Arena[0];
             table = new Table(new MemorySegment[0], new int[0]);
-            freeCount = 0;
-            nextHandle = 0;
         }
         for (Arena a : toClose) {
             if (a != null) {

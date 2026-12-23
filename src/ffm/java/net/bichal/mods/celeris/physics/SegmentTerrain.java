@@ -37,14 +37,17 @@ final class SegmentTerrain extends AbstractTerrain {
     final MemorySegment friction;
     MemorySegment pages;
     private Arena pagesArena;
-    private boolean closed;
 
     SegmentTerrain(int sizeX, int sizeY, int sizeZ) {
         super(sizeX, sizeY, sizeZ);
-        header = arena.allocate(HEADER);
-        directory = arena.allocate((long) sections * Integer.BYTES, 64);
+        // One block, each part on its own cache lines.
+        long frictionOffset = 64;
+        long directoryOffset = frictionOffset + 256L * Float.BYTES;
+        MemorySegment tables = arena.allocate(directoryOffset + (long) sections * Integer.BYTES, 64);
+        header = tables.asSlice(0, HEADER);
+        friction = tables.asSlice(frictionOffset, 256L * Float.BYTES);
+        directory = tables.asSlice(directoryOffset);
         clearDirectory();
-        friction = arena.allocate(256L * Float.BYTES, 64);
         for (int c = 0; c < 256; c++) {
             setFrictionAt(c, DEFAULT_FRICTION);
         }
@@ -53,7 +56,12 @@ final class SegmentTerrain extends AbstractTerrain {
         header.set(ValueLayout.JAVA_INT, HEADER.byteOffset(groupElement("size_x")), sizeX);
         header.set(ValueLayout.JAVA_INT, HEADER.byteOffset(groupElement("size_y")), sizeY);
         header.set(ValueLayout.JAVA_INT, HEADER.byteOffset(groupElement("size_z")), sizeZ);
-        initPages();
+        try {
+            initPages();
+        } catch (Throwable t) {
+            arena.close();
+            throw t;
+        }
     }
 
     @Override
@@ -124,11 +132,9 @@ final class SegmentTerrain extends AbstractTerrain {
 
     @Override
     public void close() {
-        if (closed) {
-            return; // idempotent, like the heap and JNI terrains
+        if (arena.scope().isAlive()) { // idempotent, like the heap and JNI terrains
+            pagesArena.close();
+            arena.close();
         }
-        closed = true;
-        pagesArena.close();
-        arena.close();
     }
 }

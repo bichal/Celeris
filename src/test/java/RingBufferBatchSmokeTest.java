@@ -1,4 +1,5 @@
 import net.bichal.mods.celeris.core.concurrency.MpscRingBuffer;
+import net.bichal.mods.celeris.core.memory.backend.HeapMemoryBackend;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -60,6 +61,34 @@ class RingBufferBatchSmokeTest {
             assertEquals(3, drained, "Batch must stop at the first unpublished slot, not block waiting for more");
             for (int i = 0; i < 3; i++) {
                 assertEquals(i + 1L, out[i], "Item at batch position " + i + " does not match publish order");
+            }
+        }
+    }
+
+    /** An exception half way through a batch must not leave a slot that is neither published nor consumed. */
+    @Test
+    void aBatchThatThrowsHalfWayDoesNotStopTheRing() {
+        try (HeapMemoryBackend backend = new HeapMemoryBackend();
+             MpscRingBuffer ring = new MpscRingBuffer(backend, 1 << 4, Long.BYTES)) {
+            for (long v = 1; v <= 6; v++) {
+                assertTrue(ring.tryPublish(v));
+            }
+            long[] small = new long[2];
+            assertThrows(IndexOutOfBoundsException.class, () -> ring.tryConsumeBatch(small, 0, 10));
+            assertArrayEquals(new long[] {1, 2}, small);
+            assertEquals(3L, ring.tryConsume(-1L), "the rest is still there, in order");
+
+            long out = backend.allocate(64, 8);
+            assertThrows(IllegalStateException.class, () -> ring.tryConsumeBatchIndexed(backend, out, 0, 8, 10, slot -> {
+                throw new IllegalStateException("sink");
+            }));
+            assertEquals(4L, backend.getLong(out, 0));
+            assertEquals(5L, ring.tryConsume(-1L), "the item the sink refused is consumed");
+            assertEquals(6L, ring.tryConsume(-1L));
+            assertFalse(ring.hasNext());
+            for (long v = 0; v < 40; v++) {
+                assertTrue(ring.tryPublish(v));
+                assertEquals(v, ring.tryConsume(-1L));
             }
         }
     }

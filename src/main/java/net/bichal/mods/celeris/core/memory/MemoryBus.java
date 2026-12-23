@@ -8,10 +8,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Owns a set of named memory "channels", each an allocation on whichever
+ * Owns a set of memory "channels", each an allocation on whichever
  * {@link MemoryBackend} {@link CelerisRuntime} selected for this JVM (FFM,
  * Unsafe, or the pure-Java heap fallback). Callers address channels by an
  * opaque {@code int} id and never see the backend directly.
+ *
+ * <p>Channels may be opened and closed from any thread. Closing one that
+ * another thread is still reading or writing is a bug of the caller, as with
+ * {@link MemoryBackend#free}.
  */
 public final class MemoryBus implements AutoCloseable {
 
@@ -19,8 +23,9 @@ public final class MemoryBus implements AutoCloseable {
     private static final long CHANNEL_ALIGNMENT_BYTES = 64L;
 
     private final MemoryBackend backend;
-    private final ConcurrentHashMap<Integer, Long> channelHandles;
-    private final AtomicInteger channelIdGenerator;
+    private final ConcurrentHashMap<Integer, Long> channelHandles = new ConcurrentHashMap<>();
+    private final AtomicInteger channelIdGenerator = new AtomicInteger();
+    private volatile boolean closed;
 
     public MemoryBus() {
         this(CelerisRuntime.backend());
@@ -28,18 +33,21 @@ public final class MemoryBus implements AutoCloseable {
 
     public MemoryBus(MemoryBackend backend) {
         this.backend = backend;
-        this.channelHandles = new ConcurrentHashMap<>();
-        this.channelIdGenerator = new AtomicInteger(0);
     }
 
+    /** @throws IllegalStateException if the bus is closed */
     public int openChannel(long byteSize) {
-        if (byteSize <= 0) {
-            throw new IllegalArgumentException("channel size must be positive: " + byteSize);
+        if (byteSize <= 0 || byteSize > Long.MAX_VALUE - CHANNEL_ALIGNMENT_BYTES) {
+            throw new IllegalArgumentException("channel size out of range: " + byteSize);
         }
         long alignedSize = BranchlessTables.alignUp(byteSize, CHANNEL_ALIGNMENT_BYTES);
-        long handle = backend.allocate(alignedSize, CHANNEL_ALIGNMENT_BYTES);
         int id = channelIdGenerator.getAndIncrement();
-        channelHandles.put(id, handle);
+        channelHandles.put(id, backend.allocate(alignedSize, CHANNEL_ALIGNMENT_BYTES));
+        if (closed) {
+            // Checked after the channel is in the map: close() frees it, or this does.
+            closeChannel(id);
+            throw new IllegalStateException("Celeris memory bus is closed");
+        }
         return id;
     }
 
@@ -51,7 +59,7 @@ public final class MemoryBus implements AutoCloseable {
         return backend;
     }
 
-    long handleOf(int channelId) {
+    private long handleOf(int channelId) {
         Long handle = channelHandles.get(channelId);
         if (handle == null) {
             throw new IllegalStateException("Unknown Celeris memory channel: " + channelId);
@@ -59,6 +67,7 @@ public final class MemoryBus implements AutoCloseable {
         return handle;
     }
 
+    /** Frees the channel's memory; does nothing if it is already closed. */
     public void closeChannel(int channelId) {
         Long handle = channelHandles.remove(channelId);
         if (handle != null) {
@@ -82,14 +91,10 @@ public final class MemoryBus implements AutoCloseable {
         backend.copyToHeap(handleOf(channelId), srcOffset, dst, dstOffset, length);
     }
 
+    /** Frees every channel. The backend stays open: the whole JVM shares it. */
     @Override
     public void close() {
-        for (Long handle : channelHandles.values()) {
-            backend.free(handle);
-        }
-        channelHandles.clear();
-        // Deliberately does NOT close the backend: it is JVM-shared
-        // (CelerisRuntime.backend()) and owned by the runtime, not this bus.
-        // Freed channel handles are reclaimed eagerly by backend.free().
+        closed = true;
+        channelHandles.keySet().forEach(this::closeChannel);
     }
 }

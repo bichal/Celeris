@@ -21,7 +21,7 @@ import java.util.Arrays;
  * ids are {@code GraphSegment.id()}, which the consumer maps to block
  * positions with its own segment table.
  *
- * <p>Layout: {@code magic, version, baseTick (varlong), opCount (varint)} then the operations,
+ * <p>Layout: {@code magic, version, baseTick (varlong), opCount (2 bytes)} then the operations,
  * each {@code opcode|forward<<7, item (varint), [segment (varlong)], [progress, speed (floats)], tickDelta (varint)}.
  *
  * <p>Decoding never trusts the sender: sizes and counts are capped, floats must be finite and in range,
@@ -44,6 +44,9 @@ public final class TransitDelta {
     public static final float MAX_PROGRESS = 1_000_000f;
     /** Largest gap between the base tick and an operation. */
     public static final int MAX_TICK_DELTA = 0xFFFF;
+
+    /** Largest base tick accepted: no operation's tick overflows. */
+    private static final long MAX_BASE_TICK = Long.MAX_VALUE - MAX_TICK_DELTA;
 
     private static final int OP_ENTER = 1;
     private static final int OP_LEAVE = 2;
@@ -77,8 +80,15 @@ public final class TransitDelta {
             reset(0L);
         }
 
-        /** Starts a new message whose operations are timed relative to {@code baseTick}. */
+        /**
+         * Starts a new message whose operations are timed relative to {@code baseTick}.
+         *
+         * @throws IllegalArgumentException if it is negative, which no reader accepts
+         */
         public void reset(long baseTick) {
+            if (baseTick < 0 || baseTick > MAX_BASE_TICK) {
+                throw new IllegalArgumentException("base tick out of range: " + baseTick);
+            }
             this.baseTick = baseTick;
             size = 0;
             ops = 0;
@@ -86,7 +96,7 @@ public final class TransitDelta {
             putInt(VERSION);
             putVarLong(baseTick);
             opsCountAt = size;
-            // op count: fixed 2 bytes (max 4096 fits in 13 bits), patched in toBytes()
+            // op count: fixed 2 bytes (4096 at most), patched in toBytes()
             put(0);
             put(0);
         }
@@ -264,7 +274,7 @@ public final class TransitDelta {
         }
         long base = c.varLong();
         int count = c.u8() << 8 | c.u8();
-        if (c.bad || base < 0 || count > MAX_OPS) {
+        if (c.bad || base < 0 || base > MAX_BASE_TICK || count > MAX_OPS) {
             return false;
         }
         for (int i = 0; i < count; i++) {

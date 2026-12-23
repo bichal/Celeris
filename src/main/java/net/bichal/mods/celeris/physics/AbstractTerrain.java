@@ -11,6 +11,8 @@ import java.util.Arrays;
 abstract class AbstractTerrain implements TerrainView {
 
     static final int PAGE = SECTION_BYTES;
+    /** Most sections in a window: 64 GiB of pages if all were loaded. */
+    private static final int MAX_SECTIONS = 1 << 24;
     static final float DEFAULT_FRICTION = 0.6F;
 
     private final int sizeX;
@@ -26,7 +28,9 @@ abstract class AbstractTerrain implements TerrainView {
     private int frictionClasses = 1;
 
     AbstractTerrain(int sizeX, int sizeY, int sizeZ) {
-        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0 || (long) sizeX * sizeY * sizeZ > (1 << 24)) {
+        // Two steps: three ints can overflow a long.
+        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0 || (long) sizeX * sizeY > MAX_SECTIONS
+                || (long) sizeX * sizeY * sizeZ > MAX_SECTIONS) {
             throw new IllegalArgumentException("terrain window out of range: " + sizeX + "x" + sizeY + "x" + sizeZ);
         }
         this.sizeX = sizeX;
@@ -182,7 +186,7 @@ abstract class AbstractTerrain implements TerrainView {
             }
         }
         if (frictionClasses >= CellClass.LAST_SOLID) {
-            throw new IllegalStateException("more than 253 distinct block friction values");
+            throw new IllegalStateException("more than " + CellClass.LAST_SOLID + " distinct block friction values");
         }
         int c = ++frictionClasses;
         setFrictionAt(c, value);

@@ -126,10 +126,13 @@ public interface VectorBackend {
 
     /**
      * Unsigned saturating subtract on bytes: {@code b[i] = max(0, b[i] - amount)}
-     * treating each byte as 0..255.
+     * treating each byte as 0..255. An {@code amount} of 0 or less changes nothing.
      */
     @SuppressWarnings("ManualMinMaxCalculation")
     default void saturatingSubtractBytes(MemoryBackend backend, long handle, long offset, int length, int amount) {
+        if (amount <= 0) {
+            return;
+        }
         for (int i = 0; i < length; i++) {
             int v = (backend.getByte(handle, offset + i) & 0xFF) - amount;
             backend.setByte(handle, offset + i, (byte) (v < 0 ? 0 : v));

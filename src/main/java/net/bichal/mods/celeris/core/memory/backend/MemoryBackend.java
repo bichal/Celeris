@@ -1,27 +1,34 @@
 package net.bichal.mods.celeris.core.memory.backend;
 
+import java.lang.invoke.VarHandle;
+import java.nio.ByteBuffer;
+
 /**
  * Abstracts the off-heap storage primitive Celeris builds on, so the rest of
  * the engine (MemoryBus, PacketPipeline, MpscRingBuffer, FrameHeader) never
  * references {@code java.lang.foreign.MemorySegment} directly and can run on
- * either backend transparently.
+ * any backend transparently.
  *
  * <p>Allocations are identified by an opaque {@code long} handle rather than
  * a shared segment type -- this keeps every accessor a flat array-index +
- * primitive-op sequence for both implementations, with no boxing and no
+ * primitive-op sequence for every implementation, with no boxing and no
  * virtual dispatch through a common "segment" object on the hot path
  * (publish/consume in {@code MpscRingBuffer} calls these every item).
  *
- * <p>Implementations are NOT required to be thread-safe for allocate/free;
- * callers (MemoryBus etc.) already serialize those through their own
- * concurrent structures. Read/write accessors on an already-allocated handle
- * follow whatever concurrency contract the caller establishes (e.g.
- * MpscRingBuffer's acquire/release discipline) -- the backend itself adds no
- * additional synchronization.
+ * <p>The backend is shared by the whole JVM, so {@link #allocate} and {@link
+ * #free} must be safe to call from any thread at any time. Accessors on an
+ * allocated handle follow whatever concurrency contract the caller establishes
+ * (e.g. MpscRingBuffer's acquire/release discipline) -- the backend itself adds
+ * no additional synchronization, and freeing an allocation another thread may
+ * still be using is a bug of the caller.
  */
 public interface MemoryBackend extends AutoCloseable {
 
-    /** Allocates a zeroed region of at least {@code byteSize} bytes, aligned to {@code alignment}. */
+    /**
+     * Allocates a zeroed region of {@code byteSize} bytes, aligned to {@code alignment} (a power of two).
+     *
+     * @return the handle that names it, always positive: 0 can stand for "none"
+     */
     long allocate(long byteSize, long alignment);
 
     /**
@@ -29,9 +36,10 @@ public interface MemoryBackend extends AutoCloseable {
      * reclaim the memory at once; the heap (compat) backend drops its reference and
      * leaves the direct buffer to the garbage collector, so under
      * {@code -XX:+DisableExplicitGC} heavy allocate/free churn can exhaust direct
-     * memory. Any access through a freed handle is a caller bug (FFM and heap
-     * backends fail fast with {@code IllegalStateException}; the Unsafe backend
-     * does not and a free racing an access can crash the JVM).
+     * memory. Any access through a freed handle is a caller bug, and fails with
+     * {@code IllegalStateException}; only the Unsafe backend cannot tell a free
+     * that races the access itself, which can crash the JVM. Freeing twice, or
+     * freeing 0, does nothing.
      */
     void free(long handle);
 
@@ -60,20 +68,20 @@ public interface MemoryBackend extends AutoCloseable {
     void setLongRelease(long handle, long offset, long value);
 
     //* Accessors (default-implemented so third-party backends keep
-    //* compiling). Both shipped backends override every one of these with a
-    //* direct VarHandle / MemorySegment path; the defaults are correct but
-    //* compose from the primitive accessors above.
+    //* compiling). The shipped backends override every one of these with a
+    //* direct path; the defaults are correct but compose from the primitive
+    //* accessors above.
 
     /** Acquire read of an int -- same contract as {@link #getLongAcquire}. */
     default int getIntAcquire(long handle, long offset) {
         int v = getInt(handle, offset);
-        java.lang.invoke.VarHandle.acquireFence();
+        VarHandle.acquireFence();
         return v;
     }
 
     /** Release write of an int -- same contract as {@link #setLongRelease}. */
     default void setIntRelease(long handle, long offset, int value) {
-        java.lang.invoke.VarHandle.releaseFence();
+        VarHandle.releaseFence();
         setInt(handle, offset, value);
     }
 
@@ -137,14 +145,14 @@ public interface MemoryBackend extends AutoCloseable {
     }
 
     /**
-     * A direct {@link java.nio.ByteBuffer} view of {@code [offset, offset + length)},
+     * A direct {@link ByteBuffer} view of {@code [offset, offset + length)},
      * sharing memory with the allocation (no copy), that JDK APIs such as
      * {@link java.util.zip.Deflater} accept; {@code null} if this backend
      * cannot produce one (Unsafe has no buffers, and FFM's shared-arena
      * buffers are refused by those APIs). Position 0, limit {@code length};
      * same lifetime rule as {@link #rawAddress}.
      */
-    default java.nio.ByteBuffer byteBuffer(long handle, long offset, int length) {
+    default ByteBuffer byteBuffer(long handle, long offset, int length) {
         return null;
     }
 

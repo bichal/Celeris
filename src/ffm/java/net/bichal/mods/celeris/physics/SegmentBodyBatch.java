@@ -7,10 +7,9 @@ import java.lang.foreign.ValueLayout;
 import static net.bichal.mods.celeris.physics.BodyLayout.*;
 
 /**
- * {@link BodyBatch} over one 64-byte-aligned slab from {@link Arena#ofShared()}
- * (shared: worker threads read and write it during {@link #step}). The slab,
- * the broadphase buckets and the pair buffer are allocated once here;
- * nothing below allocates.
+ * {@link BodyBatch} over one 64-byte-aligned block from {@link Arena#ofShared()}
+ * (shared: worker threads read and write it during {@link #step}): the slab,
+ * the broadphase buckets and the pair buffer. Nothing below allocates.
  */
 @SuppressWarnings({"Since15", "preview", "RedundantSuppression"})
 final class SegmentBodyBatch extends AbstractBodyBatch<SegmentTerrain> {
@@ -27,9 +26,10 @@ final class SegmentBodyBatch extends AbstractBodyBatch<SegmentTerrain> {
     SegmentBodyBatch(PhysicsKernel kernel, int requestedCapacity, PhysicsMode mode, int pairCapacity) {
         super(requestedCapacity, mode, pairCapacity);
         this.kernel = kernel;
-        this.slab = arena.allocate(slabBytes(capacity), ALIGNMENT);
-        this.buckets = arena.allocate((long) (bucketCount(capacity) + 1) * Integer.BYTES, ALIGNMENT);
-        this.pairs = arena.allocate(Math.max(8L, 8L * this.pairCapacity), ALIGNMENT);
+        MemorySegment block = arena.allocate(blockBytes(capacity, this.pairCapacity), ALIGNMENT);
+        this.slab = block.asSlice(0, slabBytes(capacity));
+        this.buckets = block.asSlice(bucketsOffset(capacity), (bucketCount(capacity) + 1L) * Integer.BYTES);
+        this.pairs = block.asSlice(pairsOffset(capacity));
         initPadding();
     }
 
@@ -112,6 +112,8 @@ final class SegmentBodyBatch extends AbstractBodyBatch<SegmentTerrain> {
 
     @Override
     public void close() {
-        arena.close();
+        if (arena.scope().isAlive()) {
+            arena.close();
+        }
     }
 }

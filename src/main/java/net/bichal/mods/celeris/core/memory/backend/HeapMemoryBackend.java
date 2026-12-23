@@ -25,7 +25,6 @@ import java.util.Arrays;
 @SuppressWarnings("JavadocReference")
 public final class HeapMemoryBackend implements MemoryBackend {
 
-    private static final int INITIAL_CAPACITY = 64;
     // Real acquire/release semantics over a direct ByteBuffer -- unlike
     // plain getLong/putLong, this VarHandle gives the same happens-before
     // guarantee FfmMemoryBackend's aligned-layout VarHandle gives, which
@@ -44,49 +43,47 @@ public final class HeapMemoryBackend implements MemoryBackend {
 
     // Same lock-free handle table design as FfmMemoryBackend: readers do one
     // volatile array read + one acquire element read; allocate/free serialize
-    // on `tableLock` and publish grown tables whole. Freed handles are
-    // recycled via `freeList`.
-    private volatile Slot[] buffers = new Slot[INITIAL_CAPACITY];
-    private int[] generations = new int[INITIAL_CAPACITY];
-    private int[] freeList = new int[INITIAL_CAPACITY];
-    private int freeCount;
-    private int nextHandle;
+    // on `tableLock` and publish grown tables whole.
+    private volatile Slot[] buffers = new Slot[HandleSlots.INITIAL_CAPACITY];
+    private int[] generations = new int[HandleSlots.INITIAL_CAPACITY];
+    private final HandleSlots slots = new HandleSlots();
     private final Object tableLock = new Object();
     private boolean closed;
 
     @Override
     public long allocate(long byteSize, long alignment) {
-        if (byteSize < 0 || byteSize > Integer.MAX_VALUE - 64) {
-            throw new IllegalArgumentException("HeapMemoryBackend cannot allocate " + byteSize + " bytes");
-        }
-        if (alignment <= 0 || (alignment & (alignment - 1)) != 0) {
+        if (alignment <= 0 || Long.bitCount(alignment) != 1) {
             throw new IllegalArgumentException("alignment must be a power of two: " + alignment);
         }
-        // ByteBuffer has no alignment control, so over-allocate and slice to
-        // the first aligned address. Direct buffers are typically already
-        // 8/16-byte aligned, so the slice is usually a no-op skip of 0.
-        ByteBuffer buffer = alignedDirect((int) byteSize, (int) Math.min(alignment, 4096));
+        if (byteSize < 0 || byteSize > Integer.MAX_VALUE - 64 || alignment > Integer.MAX_VALUE - byteSize) {
+            throw new IllegalArgumentException("HeapMemoryBackend cannot allocate " + byteSize
+                    + " bytes aligned to " + alignment);
+        }
+        ByteBuffer buffer = alignedDirect((int) byteSize, (int) alignment);
         synchronized (tableLock) {
             if (closed) {
                 throw new IllegalStateException("HeapMemoryBackend is closed");
             }
-            int handle = freeCount > 0 ? freeList[--freeCount] : nextHandle++;
+            int slot = slots.peek();
             Slot[] table = buffers;
-            if (handle >= table.length) {
-                table = Arrays.copyOf(table, table.length << 1);
-                generations = Arrays.copyOf(generations, table.length);
+            if (slot >= table.length) {
+                int newLen = table.length << 1;
+                int[] grown = Arrays.copyOf(generations, newLen);
+                table = Arrays.copyOf(table, newLen);
+                generations = grown;
                 buffers = table;
             }
-            int generation = generations[handle];
-            BUFFER_ELEMENT.setRelease(table, handle, new Slot(buffer, generation));
-            return ((long) generation << 32) | handle;
+            int generation = HandleSlots.nextGeneration(generations[slot]);
+            Slot allocated = new Slot(buffer, generation);
+            slots.take();
+            generations[slot] = generation;
+            BUFFER_ELEMENT.setRelease(table, slot, allocated);
+            return HandleSlots.handle(slot, generation);
         }
     }
 
+    /** {@code ByteBuffer} has no alignment control: over-allocate, and slice from the first aligned address. */
     private static ByteBuffer alignedDirect(int size, int alignment) {
-        if (alignment <= 1) {
-            return ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
-        }
         // NOT alignedSlice(): that also rounds the *limit* down to the
         // alignment, silently shrinking the buffer below `size`. Compute the
         // aligned start ourselves and slice exactly `size` bytes from there.
@@ -98,18 +95,15 @@ public final class HeapMemoryBackend implements MemoryBackend {
 
     @Override
     public void free(long handle) {
-        int h = (int) handle;
+        int slot = HandleSlots.slot(handle);
         synchronized (tableLock) {
             Slot[] table = buffers;
-            if (h < 0 || h >= table.length || table[h] == null || table[h].generation() != (int) (handle >>> 32)) {
+            if (slot < 0 || slot >= table.length || table[slot] == null
+                    || table[slot].generation() != HandleSlots.generation(handle)) {
                 return; // idempotent; a stale handle never frees a newer allocation
             }
-            BUFFER_ELEMENT.setRelease(table, h, null);
-            generations[h]++;
-            if (freeCount == freeList.length) {
-                freeList = Arrays.copyOf(freeList, freeList.length << 1);
-            }
-            freeList[freeCount++] = h;
+            slots.release(slot);
+            BUFFER_ELEMENT.setRelease(table, slot, null);
         }
         // Direct memory is released by the buffer's Cleaner once unreachable (after a GC):
         // dropping the table reference is the only step available to us here. Not eager.
@@ -125,9 +119,9 @@ public final class HeapMemoryBackend implements MemoryBackend {
 
     private ByteBuffer bufferOf(long handle) {
         Slot[] table = buffers;
-        int index = (int) handle;
+        int index = HandleSlots.slot(handle);
         Slot slot = index >= 0 && index < table.length ? (Slot) BUFFER_ELEMENT.getAcquire(table, index) : null;
-        if (slot == null || slot.generation() != (int) (handle >>> 32)) {
+        if (slot == null || slot.generation() != HandleSlots.generation(handle)) {
             throw new IllegalStateException("Celeris: access through freed/unknown handle " + handle);
         }
         return slot.buffer();
@@ -253,8 +247,6 @@ public final class HeapMemoryBackend implements MemoryBackend {
         synchronized (tableLock) {
             closed = true;
             buffers = new Slot[0];
-            freeCount = 0;
-            nextHandle = 0;
         }
     }
 }

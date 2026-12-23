@@ -1,9 +1,10 @@
 package net.bichal.mods.celeris.core.memory.backend;
 
-import net.bichal.mods.celeris.util.UnsafeAccess;
+import net.bichal.mods.celeris.util.RawMemory;
 import sun.misc.Unsafe;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Off-heap backend on {@code sun.misc.Unsafe}: the full-speed path on Java 21,
@@ -14,8 +15,8 @@ import java.util.Arrays;
  *
  * <p>Safety model, matching {@code FfmMemoryBackend} where Unsafe allows it:
  * <ul>
- *   <li>Handles are generation-tagged ({@code (generation << 32) | index}), so a
- *       freed or reused handle throws instead of aliasing other memory.</li>
+ *   <li>Handles are generation-tagged ({@link HandleSlots}), so a freed or
+ *       reused handle throws instead of aliasing other memory.</li>
  *   <li>Every access is bounds-checked against the allocation size, so a bad
  *       offset throws {@link IndexOutOfBoundsException} instead of corrupting
  *       the heap or crashing the JVM. One compare per access; hoisted by C2
@@ -31,11 +32,7 @@ import java.util.Arrays;
 @SuppressWarnings("removal")
 public final class UnsafeMemoryBackend implements MemoryBackend {
 
-    private static final Unsafe UNSAFE = UnsafeAccess.UNSAFE;
-    private static final long BYTE_ARRAY_BASE = Unsafe.ARRAY_BYTE_BASE_OFFSET;
-    private static final int INITIAL_CAPACITY = 64;
-    /** malloc already guarantees this much alignment on every supported platform. */
-    private static final long NATURAL_ALIGNMENT = 16;
+    private static final Unsafe UNSAFE = RawMemory.UNSAFE;
 
     /**
      * Published as a whole on growth, so one volatile read yields a consistent
@@ -45,43 +42,44 @@ public final class UnsafeMemoryBackend implements MemoryBackend {
     }
 
     private volatile Table table = new Table(
-            new long[INITIAL_CAPACITY], new long[INITIAL_CAPACITY],
-            new long[INITIAL_CAPACITY], new int[INITIAL_CAPACITY]);
-    private int[] freeList = new int[INITIAL_CAPACITY];
-    private int freeCount;
-    private int nextIndex;
+            new long[HandleSlots.INITIAL_CAPACITY], new long[HandleSlots.INITIAL_CAPACITY],
+            new long[HandleSlots.INITIAL_CAPACITY], new int[HandleSlots.INITIAL_CAPACITY]);
+    private final HandleSlots slots = new HandleSlots();
     private final Object tableLock = new Object();
     private boolean closed;
 
     @Override
     public long allocate(long byteSize, long alignment) {
-        UnsafeAccess.checkAllocation(byteSize, alignment);
-        // Over-allocate only when malloc's natural alignment is not enough.
-        long padding = alignment > NATURAL_ALIGNMENT ? alignment - 1 : 0;
-        long raw = UNSAFE.allocateMemory(Math.max(1, byteSize + padding)); // throws OutOfMemoryError
-        long aligned = (raw + padding) & -alignment;
-        UNSAFE.setMemory(aligned, byteSize, (byte) 0); // match FFM: allocations start zeroed
+        RawMemory block = RawMemory.allocate(byteSize, alignment);
+        try {
+            return register(block);
+        } catch (Throwable t) {
+            block.free(); // closed, or no memory for a larger table
+            throw t;
+        }
+    }
 
+    private long register(RawMemory block) {
         synchronized (tableLock) {
             if (closed) {
-                UNSAFE.freeMemory(raw);
                 throw new IllegalStateException("UnsafeMemoryBackend is closed");
             }
-            int index = freeCount > 0 ? freeList[--freeCount] : nextIndex++;
+            int slot = slots.peek();
             Table t = table;
-            if (index >= t.addresses().length) {
+            if (slot >= t.addresses().length) {
                 int newLen = t.addresses().length << 1;
                 t = new Table(Arrays.copyOf(t.addresses(), newLen), Arrays.copyOf(t.sizes(), newLen),
                         Arrays.copyOf(t.rawAddresses(), newLen), Arrays.copyOf(t.generations(), newLen));
             }
-            int generation = nextGeneration(t.generations()[index]);
-            t.generations()[index] = generation;
-            t.sizes()[index] = byteSize;
-            t.rawAddresses()[index] = raw;
-            t.addresses()[index] = aligned;
+            slots.take();
+            int generation = HandleSlots.nextGeneration(t.generations()[slot]);
+            t.generations()[slot] = generation;
+            t.sizes()[slot] = block.size;
+            t.rawAddresses()[slot] = block.raw;
+            t.addresses()[slot] = block.address;
             // Volatile write publishes every element store above to lock-free readers.
             table = t;
-            return ((long) generation << 32) | index;
+            return HandleSlots.handle(slot, generation);
         }
     }
 
@@ -90,19 +88,16 @@ public final class UnsafeMemoryBackend implements MemoryBackend {
         long raw;
         synchronized (tableLock) {
             Table t = table;
-            int index = (int) handle;
-            if (index < 0 || index >= t.addresses().length
-                    || t.generations()[index] != (int) (handle >>> 32) || t.addresses()[index] == 0L) {
+            int slot = HandleSlots.slot(handle);
+            if (slot < 0 || slot >= t.addresses().length
+                    || t.generations()[slot] != HandleSlots.generation(handle) || t.addresses()[slot] == 0L) {
                 return; // stale, already freed, or never allocated -- idempotent
             }
-            raw = t.rawAddresses()[index];
-            t.addresses()[index] = 0L;
-            t.sizes()[index] = 0L;
-            t.rawAddresses()[index] = 0L;
-            if (freeCount == freeList.length) {
-                freeList = Arrays.copyOf(freeList, freeList.length << 1);
-            }
-            freeList[freeCount++] = index;
+            slots.release(slot);
+            raw = t.rawAddresses()[slot];
+            t.addresses()[slot] = 0L;
+            t.sizes()[slot] = 0L;
+            t.rawAddresses()[slot] = 0L;
             table = t; // publish the cleared slot
         }
         UNSAFE.freeMemory(raw);
@@ -114,8 +109,8 @@ public final class UnsafeMemoryBackend implements MemoryBackend {
      */
     private long address(long handle, long offset, long length) {
         Table t = table;
-        int index = (int) handle;
-        if (index >= 0 && index < t.addresses().length && t.generations()[index] == (int) (handle >>> 32)) {
+        int index = HandleSlots.slot(handle);
+        if (index >= 0 && index < t.addresses().length && t.generations()[index] == HandleSlots.generation(handle)) {
             long base = t.addresses()[index];
             if (base != 0L) {
                 // (offset | length) < 0 catches negatives; the subtraction form avoids overflow.
@@ -136,10 +131,6 @@ public final class UnsafeMemoryBackend implements MemoryBackend {
             throw new IllegalArgumentException("Misaligned atomic access at 0x" + Long.toHexString(address));
         }
         return address;
-    }
-
-    private static int nextGeneration(int current) {
-        return current == Integer.MAX_VALUE ? 1 : current + 1;
     }
 
     @Override
@@ -221,14 +212,14 @@ public final class UnsafeMemoryBackend implements MemoryBackend {
 
     @Override
     public void copyFromHeap(long handle, long dstOffset, byte[] src, int srcOffset, int length) {
-        java.util.Objects.checkFromIndexSize(srcOffset, length, src.length);
-        UNSAFE.copyMemory(src, BYTE_ARRAY_BASE + srcOffset, null, address(handle, dstOffset, length), length);
+        Objects.checkFromIndexSize(srcOffset, length, src.length);
+        UNSAFE.copyMemory(src, RawMemory.BYTE_ARRAY_BASE + srcOffset, null, address(handle, dstOffset, length), length);
     }
 
     @Override
     public void copyToHeap(long handle, long srcOffset, byte[] dst, int dstOffset, int length) {
-        java.util.Objects.checkFromIndexSize(dstOffset, length, dst.length);
-        UNSAFE.copyMemory(null, address(handle, srcOffset, length), dst, BYTE_ARRAY_BASE + dstOffset, length);
+        Objects.checkFromIndexSize(dstOffset, length, dst.length);
+        UNSAFE.copyMemory(null, address(handle, srcOffset, length), dst, RawMemory.BYTE_ARRAY_BASE + dstOffset, length);
     }
 
     @Override
@@ -263,8 +254,6 @@ public final class UnsafeMemoryBackend implements MemoryBackend {
             Table t = table;
             toFree = t.rawAddresses().clone();
             table = new Table(new long[0], new long[0], new long[0], new int[0]);
-            freeCount = 0;
-            nextIndex = 0;
         }
         for (long raw : toFree) {
             if (raw != 0L) {

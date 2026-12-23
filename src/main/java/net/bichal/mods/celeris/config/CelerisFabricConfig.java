@@ -3,11 +3,11 @@
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import net.bichal.mods.celeris.util.AtomicFiles;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,7 +41,7 @@ public final class CelerisFabricConfig {
                 String fast = props.getProperty(CelerisSettings.FAST_GAME_COMPRESSION);
                 fastGameCompression = fast != null && Boolean.parseBoolean(fast.trim());
                 complete = fast != null;
-            } catch (IOException e) {
+            } catch (IOException | IllegalArgumentException e) { // the latter: a malformed unicode escape
                 LOGGER.warn("Could not read {}; using the defaults", file, e);
                 complete = true; // whatever is wrong with it, it may be the player's
             }
@@ -98,24 +98,24 @@ public final class CelerisFabricConfig {
     }
 
     private static void save(Path file, int level) {
+        String text = """
+                # Celeris settings. Read at startup: restart after editing this file by hand
+                # (changes made from the Mod Menu screen apply at once).
+                #
+                # Compression level for Celeris network payloads (deflate, the network format).
+                # 0 sends them uncompressed (least CPU, most bandwidth), 1 is the fastest,
+                # 9 the smallest packets. Only the sender's level matters.
+                %s=%d
+
+                # EXPERIMENTAL. The game's own compression on native code too: network packets and saved chunks,
+                # 1.5 to 3 times faster in the same format, so worlds and other players' games need nothing. It changes
+                # how the game does both: another mod that replaces them may stop working. What Krypton or C2ME
+                # already do is left to them.
+                # Needs a restart, from the screen too.
+                %s=%b
+                """.formatted(COMPRESSION_LEVEL, level, CelerisSettings.FAST_GAME_COMPRESSION, fastGameCompression);
         try {
-            Files.createDirectories(file.getParent());
-            try (Writer out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                out.write("# Celeris settings. Read at startup: restart after editing this file by hand\n");
-                out.write("# (changes made from the Mod Menu screen apply at once).\n");
-                out.write("#\n");
-                out.write("# Compression level for Celeris network payloads (deflate, the network format).\n");
-                out.write("# 0 sends them uncompressed (least CPU, most bandwidth), 1 is the fastest,\n");
-                out.write("# 9 the smallest packets. Only the sender's level matters.\n");
-                out.write(COMPRESSION_LEVEL + "=" + level + "\n");
-                out.write("\n");
-                out.write("# EXPERIMENTAL. The game's own compression on native code too: network packets and saved chunks,\n");
-                out.write("# 1.5 to 3 times faster in the same format, so worlds and other players' games need nothing. It changes\n");
-                out.write("# how the game does both: another mod that replaces them may stop working. What Krypton or C2ME\n");
-                out.write("# already do is left to them.\n");
-                out.write("# Needs a restart, from the screen too.\n");
-                out.write(CelerisSettings.FAST_GAME_COMPRESSION + "=" + fastGameCompression + "\n");
-            }
+            AtomicFiles.write(file, text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             LOGGER.warn("Could not write {}", file, e);
         }

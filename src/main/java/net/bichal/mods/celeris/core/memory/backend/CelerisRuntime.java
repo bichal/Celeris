@@ -1,5 +1,6 @@
 package net.bichal.mods.celeris.core.memory.backend;
 
+import net.bichal.mods.celeris.util.LoadFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -8,29 +9,24 @@ import org.slf4j.LoggerFactory;
  * Celeris runs on:
  *
  * <ol>
- *   <li>If {@code -Dceleris.compatMode=true} (or {@link #forceCompatMode()}
- *       is called before first use) is set, always use {@link HeapMemoryBackend}
+ *   <li>With {@code -Dceleris.compatMode=true}, always {@link HeapMemoryBackend}
  *       -- no detection attempted, no FFM class ever touched.</li>
- *   <li>Otherwise, probe whether FFM is actually usable on this JVM by
- *       performing one real allocation through it. A JVM missing
- *       {@code --enable-preview} (JDK 21/22) or missing the module
- *       entirely raises a variety of errors depending on version and
+ *   <li>Otherwise, the first of {@link #OFF_HEAP_BACKEND_CLASSES} that survives
+ *       one real allocation. A JVM where FFM is a preview feature that is not
+ *       enabled, or missing, raises a variety of errors depending on version and
  *       classloading state -- {@code NoClassDefFoundError},
  *       {@code UnsupportedClassVersionError}, {@code IllegalAccessError},
  *       or a plain {@code ExceptionInInitializerError} -- so the probe
  *       catches {@code Throwable} deliberately rather than guessing which
  *       one applies for a given JDK build.</li>
- *   <li>If the probe throws anything, fall back to {@link HeapMemoryBackend}
- *       and log the concrete reason once, so a support report shows exactly
- *       why compat mode engaged instead of just "it's slow".</li>
+ *   <li>If none does, {@link HeapMemoryBackend}, with the concrete reasons
+ *       logged once, so a support report shows exactly why instead of just
+ *       "it's slow".</li>
  * </ol>
  *
- * <p>The result is cached in a {@code volatile} field after first use; every
- * caller after the first gets the same backend instance without repeating
- * the probe. This class holds no reference to any FFM type in its own
- * fields or method signatures, so it loads cleanly even on a JVM where FFM
- * classes don't exist at all -- only {@link #probeFfm()} ever touches them,
- * behind the try/catch.
+ * <p>Every caller after the first gets the same instance without repeating the
+ * probe. This class names no FFM type, so it loads cleanly even on a JVM where
+ * they don't exist: only {@link #probe} ever touches them, by class name.
  *
  * <p>External consumers should not call this class directly -- use
  * {@code net.bichal.mods.celeris.api.CelerisFeatures#isFfmActive()} instead,
@@ -50,29 +46,16 @@ public final class CelerisRuntime {
     private static final String[] OFF_HEAP_BACKEND_CLASSES = {FFM_BACKEND_CLASS, UNSAFE_BACKEND_CLASS};
 
     private static volatile MemoryBackend backend;
-    private static volatile boolean forcedCompatMode;
 
     private CelerisRuntime() {
     }
 
     /**
-     * Forces compat mode regardless of what the FFM probe would find.
-     * Must be called before the first {@link #backend()} call to have any
-     * effect. Nothing in Celeris calls it today: the supported switch is
-     * {@code -Dceleris.compatMode=true}.
-     * <p>
-     * Also governs {@code VectorOperations}' SIMD-vs-scalar selection (see
-     * {@code net.bichal.mods.celeris.api.simd.CelerisVectorRuntime}),
-     * which reads this same flag -- one setting forces the whole engine
-     * into its pure-Java paths, not just memory.
+     * Whether {@code -Dceleris.compatMode=true} asks for the pure-Java paths. It governs every engine
+     * that has one: memory, SIMD math, compression and physics.
      */
-    public static void forceCompatMode() {
-        forcedCompatMode = true;
-    }
-
-    /** Whether compat mode was forced via {@link #forceCompatMode()} or the system property. */
     public static boolean isCompatModeForced() {
-        return forcedCompatMode || Boolean.getBoolean(COMPAT_MODE_PROPERTY);
+        return Boolean.getBoolean(COMPAT_MODE_PROPERTY);
     }
 
     /**
@@ -109,63 +92,41 @@ public final class CelerisRuntime {
     }
 
     private static MemoryBackend selectBackend() {
-        if (forcedCompatMode || Boolean.getBoolean(COMPAT_MODE_PROPERTY)) {
-            LOGGER.info("Celeris compat mode forced -- using {} backend", "Heap");
+        if (isCompatModeForced()) {
+            LOGGER.info("Celeris compat mode forced -- using the heap backend");
             return new HeapMemoryBackend();
         }
-
-        StringBuilder failures = new StringBuilder();
+        LoadFailures failures = new LoadFailures();
         for (String className : OFF_HEAP_BACKEND_CLASSES) {
-            Object probeResult = probe(className);
-            if (probeResult instanceof MemoryBackend chosen) {
-                if (failures.length() > 0) {
-                    LOGGER.info("Celeris {} backend active (skipped: {})", chosen.name(), failures);
-                } else {
+            try {
+                MemoryBackend chosen = probe(className);
+                if (failures.isEmpty()) {
                     LOGGER.info("Celeris {} backend active -- running at full performance", chosen.name());
+                } else {
+                    LOGGER.info("Celeris {} backend active (skipped: {})", chosen.name(), failures);
                 }
                 return chosen;
+            } catch (Throwable t) {
+                failures.add(className.substring(className.lastIndexOf('.') + 1), t);
             }
-            Throwable t = (Throwable) probeResult;
-            if (failures.length() > 0) {
-                failures.append("; ");
-            }
-            failures.append(className.substring(className.lastIndexOf('.') + 1))
-                    .append(": ").append(t.getClass().getSimpleName()).append(' ').append(t.getMessage());
         }
         LOGGER.warn("Celeris off-heap backends unavailable ({}) -- falling back to pure-Java heap mode.", failures);
         return new HeapMemoryBackend();
     }
 
     /**
-     * Instantiates the FFM backend and performs one real allocate / write /
-     * read / free through it, entirely inside this method so no other code
-     * in this file references {@code java.lang.foreign} at the bytecode
-     * level outside a try/catch. On success the <em>same</em> instance is
-     * returned and becomes the JVM-wide backend (no second instantiation);
-     * on failure the caught {@link Throwable} is returned instead.
+     * Instantiates a backend and performs one real allocate / write / read / free through it. That
+     * <em>same</em> instance becomes the JVM-wide backend.
      */
-    private static Object probe(String className) {
-        MemoryBackend candidate = null;
-        try {
-            Class<?> ffmClass = Class.forName(className);
-            candidate = (MemoryBackend) ffmClass.getDeclaredConstructor().newInstance();
-            long h = candidate.allocate(Long.BYTES, Long.BYTES);
-            candidate.setLongRelease(h, 0, 0x5EEDL);
-            long back = candidate.getLongAcquire(h, 0);
-            candidate.free(h);
-            if (back != 0x5EEDL) {
-                throw new IllegalStateException("Probe round-trip mismatch: " + back);
-            }
-            return candidate;
-        } catch (Throwable t) {
-            if (candidate != null) {
-                try {
-                    candidate.close();
-                } catch (Throwable ignored) {
-                    // best effort
-                }
-            }
-            return t;
+    private static MemoryBackend probe(String className) throws ReflectiveOperationException {
+        MemoryBackend candidate = (MemoryBackend) Class.forName(className).getDeclaredConstructor().newInstance();
+        long h = candidate.allocate(Long.BYTES, Long.BYTES);
+        candidate.setLongRelease(h, 0, 0x5EEDL);
+        long back = candidate.getLongAcquire(h, 0);
+        candidate.free(h);
+        if (back != 0x5EEDL) {
+            throw new IllegalStateException("Probe round-trip mismatch: " + back);
         }
+        return candidate;
     }
 }

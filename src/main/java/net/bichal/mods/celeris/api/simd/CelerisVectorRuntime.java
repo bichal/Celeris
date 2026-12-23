@@ -7,33 +7,14 @@ import org.slf4j.LoggerFactory;
 /**
  * Decides once, for the whole JVM lifetime, which {@link VectorBackend}
  * {@link VectorOperations} runs on -- mirroring {@link CelerisRuntime}'s
- * memory-backend selection, but kept in this package since the {@code
- * backend} package has no business knowing about {@code
- * jdk.incubator.vector} any more than it does about compression codecs
- * (see {@code CelerisCodecs} for the same reasoning applied there).
+ * memory-backend selection.
  *
- * <p><b>Lives in {@code src/main/java}, NOT {@code src/vector/java}.</b>
- * This class is called directly by {@link VectorOperations}, which is
- * itself in {@code main} -- and the convention plugin ({@code
- * bichal.neoforge-mod.gradle.kts}) intentionally never lets {@code
- * main}'s compile classpath see a module source set's output, only the
- * reverse (each module gets {@code compileOnly} access to {@code main}).
- * Putting the selector in {@code vector} was the bug: it made {@code
- * main} depend on {@code vector}'s output, the one direction the plugin
- * exists to prevent.
- *
- * <p><b>Unlike {@code CelerisRuntime#probeFfm()}, this class cannot name
- * any {@code jdk.incubator.vector} type directly anywhere</b> -- not even
- * inside a try/catch. {@code java.lang.foreign} (used by {@code
- * CelerisRuntime}) is a standard JDK module and always resolves at
- * {@code javac} time; {@code jdk.incubator.vector} is an <em>incubator</em>
- * module and {@code javac} refuses to resolve it at all without {@code
- * --add-modules=jdk.incubator.vector} on the compile task -- a flag
- * {@code main}'s {@code compileJava} must never receive. So both the probe
- * and the real backend are reached exclusively through reflection
- * ({@link Class#forName}), entirely inside {@code vector}-side code
- * ({@link SimdVectorBackend}) that this class never references by static
- * type.
+ * <p>{@code jdk.incubator.vector} is an incubator module: {@code javac} does
+ * not resolve it without {@code --add-modules=jdk.incubator.vector}, a flag
+ * {@code main} is never compiled with. So this class, which is in {@code main}
+ * because {@link VectorOperations} calls it, names no type of that module nor
+ * {@code SimdVectorBackend}, which is compiled in the {@code vector} source set:
+ * it is reached by class name only.
  *
  * <ol>
  *   <li>If {@link CelerisRuntime#isCompatModeForced()} is true (the same
@@ -55,11 +36,6 @@ final class CelerisVectorRuntime {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Celeris/Runtime");
 
-    // Referenced only by fully-qualified string, exactly like
-    // CelerisRuntime.FFM_BACKEND_CLASS -- main never mentions
-    // SimdVectorBackend (or anything in jdk.incubator.vector) by static
-    // type, so compileJava for main needs zero knowledge that the
-    // `vector` source set, or the incubator module it wraps, exist.
     private static final String SIMD_BACKEND_CLASS =
             "net.bichal.mods.celeris.api.simd.SimdVectorBackend";
 

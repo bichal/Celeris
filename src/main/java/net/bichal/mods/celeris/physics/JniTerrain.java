@@ -1,6 +1,8 @@
 package net.bichal.mods.celeris.physics;
 
-import static net.bichal.mods.celeris.physics.RawMemory.UNSAFE;
+import net.bichal.mods.celeris.util.RawMemory;
+
+import static net.bichal.mods.celeris.util.RawMemory.UNSAFE;
 
 /**
  * {@link TerrainView} on raw off-heap memory for the JNI engine: the shared
@@ -18,34 +20,38 @@ final class JniTerrain extends AbstractTerrain {
     private static final long H_FRICTION = 16;
     private static final long H_ORIGIN_X = 24;
     private static final long H_SIZE_X = 36;
-    private static final long HEADER_BYTES = 48;
 
-    private final RawMemory header;
-    private final RawMemory directory;
-    private final RawMemory friction;
+    // The header, the friction table and the directory share one block, each on its own cache lines.
+    private static final long FRICTION = 64;
+    private static final long DIRECTORY = FRICTION + 256L * Float.BYTES;
+
+    private final RawMemory tables;
     private RawMemory pages;
     private boolean closed;
 
     JniTerrain(int sizeX, int sizeY, int sizeZ) {
         super(sizeX, sizeY, sizeZ);
-        header = RawMemory.allocate(HEADER_BYTES, 64);
-        directory = RawMemory.allocate((long) sections * Integer.BYTES, 64);
+        tables = RawMemory.allocate(DIRECTORY + (long) sections * Integer.BYTES, 64);
         clearDirectory();
-        friction = RawMemory.allocate(256L * Float.BYTES, 64);
         for (int c = 0; c < 256; c++) {
             setFrictionAt(c, DEFAULT_FRICTION);
         }
-        UNSAFE.putLong(header.address + H_DIRECTORY, directory.address);
-        UNSAFE.putLong(header.address + H_FRICTION, friction.address);
-        UNSAFE.putInt(header.address + H_SIZE_X, sizeX);
-        UNSAFE.putInt(header.address + H_SIZE_X + 4, sizeY);
-        UNSAFE.putInt(header.address + H_SIZE_X + 8, sizeZ);
-        initPages();
+        UNSAFE.putLong(header() + H_DIRECTORY, tables.address + DIRECTORY);
+        UNSAFE.putLong(header() + H_FRICTION, tables.address + FRICTION);
+        UNSAFE.putInt(header() + H_SIZE_X, sizeX);
+        UNSAFE.putInt(header() + H_SIZE_X + 4, sizeY);
+        UNSAFE.putInt(header() + H_SIZE_X + 8, sizeZ);
+        try {
+            initPages();
+        } catch (Throwable t) {
+            tables.free();
+            throw t;
+        }
     }
 
     /** Address of the {@code cp_terrain} header. */
     long header() {
-        return header.address;
+        return tables.address;
     }
 
     @Override
@@ -56,7 +62,7 @@ final class JniTerrain extends AbstractTerrain {
     }
 
     private long dirAddress(int index) {
-        return directory.address + ((long) index << 2);
+        return tables.address + DIRECTORY + ((long) index << 2);
     }
 
     private long pageAddress(int page) {
@@ -75,7 +81,7 @@ final class JniTerrain extends AbstractTerrain {
 
     @Override
     void clearDirectory() {
-        UNSAFE.setMemory(directory.address, directory.size, (byte) 0xFF); // every entry -1: unloaded
+        UNSAFE.setMemory(tables.address + DIRECTORY, (long) sections * Integer.BYTES, (byte) 0xFF); // every entry -1: unloaded
     }
 
     @Override
@@ -98,14 +104,18 @@ final class JniTerrain extends AbstractTerrain {
         UNSAFE.setMemory(pageAddress(page), PAGE, value);
     }
 
+    private long frictionAddress(int cellClass) {
+        return tables.address + FRICTION + ((long) cellClass << 2);
+    }
+
     @Override
     float frictionAt(int cellClass) {
-        return UNSAFE.getFloat(friction.address + ((long) cellClass << 2));
+        return UNSAFE.getFloat(frictionAddress(cellClass));
     }
 
     @Override
     void setFrictionAt(int cellClass, float value) {
-        UNSAFE.putFloat(friction.address + ((long) cellClass << 2), value);
+        UNSAFE.putFloat(frictionAddress(cellClass), value);
     }
 
     @Override
@@ -117,14 +127,14 @@ final class JniTerrain extends AbstractTerrain {
             pages.free();
         }
         pages = grown;
-        UNSAFE.putLong(header.address + H_PAGES, pages.address);
+        UNSAFE.putLong(header() + H_PAGES, pages.address);
     }
 
     @Override
     void originChanged() {
-        UNSAFE.putInt(header.address + H_ORIGIN_X, originX);
-        UNSAFE.putInt(header.address + H_ORIGIN_X + 4, originY);
-        UNSAFE.putInt(header.address + H_ORIGIN_X + 8, originZ);
+        UNSAFE.putInt(header() + H_ORIGIN_X, originX);
+        UNSAFE.putInt(header() + H_ORIGIN_X + 4, originY);
+        UNSAFE.putInt(header() + H_ORIGIN_X + 8, originZ);
     }
 
     @Override
@@ -134,8 +144,6 @@ final class JniTerrain extends AbstractTerrain {
         }
         closed = true;
         pages.free();
-        directory.free();
-        friction.free();
-        header.free();
+        tables.free();
     }
 }

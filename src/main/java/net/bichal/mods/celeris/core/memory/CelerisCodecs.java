@@ -2,10 +2,11 @@ package net.bichal.mods.celeris.core.memory;
 
 import net.bichal.mods.celeris.core.memory.backend.CelerisRuntime;
 import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
+import net.bichal.mods.celeris.util.LoadFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.lang.reflect.InvocationTargetException;
+import java.util.Arrays;
 
 /**
  * Resolves the {@link CompressionCodec} to use, once per JVM, mirroring
@@ -92,7 +93,7 @@ public final class CelerisCodecs {
             return new DeflateCompressionCodec();
         }
 
-        StringBuilder failures = new StringBuilder();
+        LoadFailures failures = new LoadFailures();
         if (CelerisRuntime.isFfmActive()) {
             CompressionCodec ffm = tryBinding("FFM", () -> (ZstdBinding) Class.forName(FFM_BINDING_CLASS)
                     .getDeclaredConstructor().newInstance(), backend, failures);
@@ -114,7 +115,7 @@ public final class CelerisCodecs {
     }
 
     private static CompressionCodec tryBinding(String label, BindingLoader loader, MemoryBackend backend,
-                                               StringBuilder failures) {
+                                               LoadFailures failures) {
         try {
             ZstdCompressionCodec candidate = new ZstdCompressionCodec(loader.load());
             selfTest(candidate, backend);
@@ -123,18 +124,7 @@ public final class CelerisCodecs {
         } catch (Throwable t) {
             // Missing library, missing symbol, wrong ABI, or a JVM without FFM:
             // each surfaces as a different Throwable, so none is singled out.
-            if (failures.length() > 0) {
-                failures.append("; ");
-            }
-            Throwable cause = t;
-            while ((cause instanceof ExceptionInInitializerError || cause instanceof InvocationTargetException)
-                    && cause.getCause() != null) {
-                cause = cause.getCause();
-            }
-            failures.append(label).append(": ").append(cause.getClass().getSimpleName()).append(' ').append(cause.getMessage());
-            if (cause instanceof IllegalCallerException && Runtime.version().feature() == 21) {
-                failures.append(" (on Java 21 --enable-native-access blocks native calls from mods: remove it)");
-            }
+            failures.add(label, t);
             return null;
         }
     }
@@ -146,32 +136,26 @@ public final class CelerisCodecs {
             sample[i] = (byte) (i * 7 % 61);
         }
         long bound = candidate.compressBound(sample.length);
-        long src = backend.allocate(sample.length, 8L);
+        long src = 0L;
         long packed = 0L;
         long out = 0L;
-        boolean packedAllocated = false;
-        boolean outAllocated = false;
         try {
+            src = backend.allocate(sample.length, 8L);
             packed = backend.allocate(bound, 8L);
-            packedAllocated = true;
             out = backend.allocate(sample.length, 8L);
-            outAllocated = true;
             backend.copyFromHeap(src, 0L, sample, 0, sample.length);
             long size = candidate.compress(backend, packed, bound, src, 0L, sample.length, 3);
             long restored = candidate.decompress(backend, out, sample.length, packed, 0L, size);
             byte[] check = new byte[sample.length];
             backend.copyToHeap(out, 0L, check, 0, check.length);
-            if (restored != sample.length || !java.util.Arrays.equals(sample, check)) {
+            if (restored != sample.length || !Arrays.equals(sample, check)) {
                 throw new IllegalStateException("self-test round trip mismatch");
             }
         } finally {
+            // Freeing 0, which names no allocation, does nothing.
             backend.free(src);
-            if (packedAllocated) {
-                backend.free(packed);
-            }
-            if (outAllocated) {
-                backend.free(out);
-            }
+            backend.free(packed);
+            backend.free(out);
         }
     }
 }

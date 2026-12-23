@@ -1,11 +1,13 @@
 package net.bichal.mods.celeris.core.memory;
 
 import net.bichal.mods.celeris.core.memory.backend.CelerisRuntime;
+import net.bichal.mods.celeris.util.LoadFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.zip.Inflater;
 
 /**
  * Deflate in zlib's format through native libdeflate: the same format as the
@@ -77,6 +79,7 @@ public final class NativeDeflate {
      * @return bytes written, or 0 when the result does not fit
      */
     public static int compress(long src, int srcSize, long dst, int dstCapacity, int level) {
+        checkSizes(srcSize, dstCapacity);
         NativeContextPool pool = COMPRESSORS[level];
         long compressor = pool.acquire();
         try {
@@ -114,11 +117,19 @@ public final class NativeDeflate {
      * @return the decompressed size, {@link #BAD_DATA} or {@link #NO_SPACE}
      */
     public static int decompress(long src, int srcSize, long dst, int dstCapacity) {
+        checkSizes(srcSize, dstCapacity);
         long decompressor = DECOMPRESSORS.acquire();
         try {
             return (int) DeflateJniBinding.nativeDecompress(decompressor, src, srcSize, dst, dstCapacity);
         } finally {
             DECOMPRESSORS.release(decompressor);
+        }
+    }
+
+    /** A negative size would be an enormous one in native code. */
+    private static void checkSizes(int srcSize, int dstCapacity) {
+        if ((srcSize | dstCapacity) < 0) {
+            throw new IllegalArgumentException("negative size: " + srcSize + " bytes into " + dstCapacity);
         }
     }
 
@@ -136,7 +147,7 @@ public final class NativeDeflate {
             byte[] packed = new byte[bound(sample.length)];
             int size = compress(sample, 0, sample.length, packed, 0, packed.length, 1);
             byte[] back = new byte[sample.length];
-            java.util.zip.Inflater inflater = new java.util.zip.Inflater();
+            Inflater inflater = new Inflater();
             try {
                 inflater.setInput(packed, 0, size);
                 if (inflater.inflate(back) != back.length || !Arrays.equals(sample, back)) {
@@ -154,8 +165,7 @@ public final class NativeDeflate {
             return true;
         } catch (Throwable t) {
             // No library for this platform, an older one without these entry points, or a broken one.
-            Throwable cause = t instanceof ExceptionInInitializerError && t.getCause() != null ? t.getCause() : t;
-            LOGGER.info("Celeris deflate: the JDK's (no native one: {})", cause.toString());
+            LOGGER.info("Celeris deflate: the JDK's (no native one: {})", LoadFailures.cause(t).toString());
             return false;
         }
     }

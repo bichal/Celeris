@@ -1,0 +1,149 @@
+import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
+import net.bichal.mods.celeris.core.memory.backend.HeapMemoryBackend;
+import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
+import net.bichal.mods.celeris.core.memory.backend.UnsafeMemoryBackend;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** What the three backends promise alike: handles, alignment, limits and what a closed one does. */
+class MemoryBackendTest {
+
+    @TestFactory
+    Stream<DynamicTest> everyBackend() {
+        return Stream.of(
+                onEach("aHandleNeverReachesTheNextAllocationInItsSlot", this::aHandleNeverReachesTheNextAllocationInItsSlot),
+                onEach("theTableGrows", this::theTableGrows),
+                onEach("everyPowerOfTwoIsAnAlignment", this::everyPowerOfTwoIsAnAlignment),
+                onEach("sizesThatOverflowAreRefused", this::sizesThatOverflowAreRefused),
+                onEach("accessesOutsideAnAllocationAreRefused", this::accessesOutsideAnAllocationAreRefused),
+                onEach("aClosedBackendRefusesEverything", this::aClosedBackendRefusesEverything),
+                onEach("threadsAllocateAndFreeAtOnce", this::threadsAllocateAndFreeAtOnce)
+        ).flatMap(tests -> tests);
+    }
+
+    private static Stream<DynamicTest> onEach(String name, Check check) {
+        return Stream.of(new HeapMemoryBackend(), new UnsafeMemoryBackend(), new FfmMemoryBackend())
+                .map(backend -> DynamicTest.dynamicTest(name + ": " + backend.name(), () -> check.run(backend)));
+    }
+
+    private interface Check {
+        void run(MemoryBackend backend) throws Exception;
+    }
+
+    private void aHandleNeverReachesTheNextAllocationInItsSlot(MemoryBackend backend) {
+        try (backend) {
+            Set<Long> seen = new HashSet<>();
+            for (int i = 0; i < 100; i++) {
+                long handle = backend.allocate(16, 8);
+                assertTrue(handle > 0, "a handle is positive");
+                assertTrue(seen.add(handle), "a handle names one allocation");
+                assertEquals(0L, backend.getLong(handle, 0), "allocations start zeroed");
+                backend.setLong(handle, 0, -1L);
+                backend.free(handle);
+                backend.free(handle);
+                assertThrows(IllegalStateException.class, () -> backend.getLong(handle, 0));
+            }
+            long live = backend.allocate(16, 8);
+            seen.forEach(backend::free);
+            backend.free(0L);
+            backend.setLong(live, 8, 7L);
+            assertEquals(7L, backend.getLong(live, 8), "freeing stale handles leaves the live one alone");
+        }
+    }
+
+    private void theTableGrows(MemoryBackend backend) {
+        try (backend) {
+            List<Long> handles = new ArrayList<>();
+            for (int i = 0; i < 1000; i++) {
+                long handle = backend.allocate(8, 8);
+                backend.setLong(handle, 0, i);
+                handles.add(handle);
+            }
+            for (int i = 0; i < handles.size(); i++) {
+                assertEquals(i, backend.getLong(handles.get(i), 0));
+            }
+        }
+    }
+
+    private void everyPowerOfTwoIsAnAlignment(MemoryBackend backend) {
+        try (backend) {
+            for (int alignment = 1; alignment <= 1 << 16; alignment <<= 1) {
+                long handle = backend.allocate(24, alignment);
+                if (backend.supportsRawAddress()) {
+                    assertEquals(0L, backend.rawAddress(handle, 0, 24) % alignment);
+                } else {
+                    assertEquals(0, backend.byteBuffer(handle, 0, 24).alignmentOffset(0, alignment));
+                }
+            }
+            assertThrows(IllegalArgumentException.class, () -> backend.allocate(24, 0));
+            assertThrows(IllegalArgumentException.class, () -> backend.allocate(24, 24));
+        }
+    }
+
+    private void sizesThatOverflowAreRefused(MemoryBackend backend) {
+        try (backend) {
+            assertThrows(IllegalArgumentException.class, () -> backend.allocate(-1, 8));
+            // With the alignment on top it would wrap to a tiny block.
+            assertThrows(Throwable.class, () -> backend.allocate(Long.MAX_VALUE - 8, 64));
+            assertThrows(Throwable.class, () -> backend.allocate(Integer.MAX_VALUE - 64L, 1L << 62));
+            long handle = backend.allocate(8, 8);
+            assertEquals(0L, backend.getLong(handle, 0), "it still works");
+        }
+    }
+
+    private void accessesOutsideAnAllocationAreRefused(MemoryBackend backend) {
+        try (backend) {
+            long handle = backend.allocate(16, 8);
+            assertThrows(IndexOutOfBoundsException.class, () -> backend.getLong(handle, 9));
+            assertThrows(IndexOutOfBoundsException.class, () -> backend.setByte(handle, -1, (byte) 0));
+            assertThrows(IndexOutOfBoundsException.class, () -> backend.copyFromHeap(handle, 8, new byte[16], 0, 9));
+        }
+    }
+
+    private void aClosedBackendRefusesEverything(MemoryBackend backend) {
+        long handle = backend.allocate(8, 8);
+        backend.close();
+        backend.close();
+        backend.free(handle);
+        assertThrows(IllegalStateException.class, () -> backend.getLong(handle, 0));
+        assertThrows(IllegalStateException.class, () -> backend.allocate(8, 8));
+    }
+
+    private void threadsAllocateAndFreeAtOnce(MemoryBackend backend) throws InterruptedException {
+        try (backend) {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            Thread[] threads = new Thread[4];
+            for (int t = 0; t < threads.length; t++) {
+                long mark = t + 1;
+                threads[t] = new Thread(() -> {
+                    long[] mine = new long[40];
+                    for (int round = 0; round < 60; round++) {
+                        for (int i = 0; i < mine.length; i++) {
+                            mine[i] = backend.allocate(8, 8);
+                            backend.setLong(mine[i], 0, mark);
+                        }
+                        for (long handle : mine) {
+                            assertEquals(mark, backend.getLong(handle, 0), "nobody else has this allocation");
+                            backend.free(handle);
+                        }
+                    }
+                });
+                threads[t].setUncaughtExceptionHandler((thread, e) -> failure.set(e));
+                threads[t].start();
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        }
+    }
+}

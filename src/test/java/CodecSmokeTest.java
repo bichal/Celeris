@@ -1,6 +1,6 @@
-import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
 import net.bichal.mods.celeris.core.memory.PacketPipeline;
 import net.bichal.mods.celeris.core.memory.ZstdCompressionCodecTestAccess;
+import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -32,7 +32,6 @@ class CodecSmokeTest {
             RequireNative.skipOrFail("no bundled libzstd for this platform (" + t.getMessage() + ")");
         }
     }
-
 
     @Test
     void rawCodecRoundTrip() {

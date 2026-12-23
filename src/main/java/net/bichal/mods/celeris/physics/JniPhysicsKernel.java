@@ -1,5 +1,6 @@
 package net.bichal.mods.celeris.physics;
 
+import net.bichal.mods.celeris.util.RawMemory;
 
 /**
  * Calls into {@code libceleris_physics} (see {@code native/}) over JNI

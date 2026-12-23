@@ -22,6 +22,6 @@ final class ZstdLibrary {
     }
 
     static Path path() {
-        return NativeLibraries.extract(fileName());
+        return NativeLibraries.extract(ZstdLibrary.class, fileName());
     }
 }

@@ -1,8 +1,8 @@
 package net.bichal.mods.celeris.core.topology;
 
-import net.bichal.mods.celeris.util.math.BranchlessTables;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import net.bichal.mods.celeris.util.math.BranchlessTables;
 
 import java.util.ArrayList;
 import java.util.List;

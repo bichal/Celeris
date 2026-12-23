@@ -1,6 +1,7 @@
 import net.bichal.mods.celeris.physics.BodyBatch;
 import net.bichal.mods.celeris.physics.BodyFlags;
 import net.bichal.mods.celeris.physics.BodyParams;
+import net.bichal.mods.celeris.physics.CellClass;
 import net.bichal.mods.celeris.physics.PhysicsFactory;
 import net.bichal.mods.celeris.physics.PhysicsJniTestAccess;
 import net.bichal.mods.celeris.physics.PhysicsMode;
@@ -212,6 +213,46 @@ class PhysicsHostileInputTest {
                         assertArrayEquals(firstPairs, pairs, k.name + " broadphase differs from java for " + v);
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    void sizesThatOverflowAreRefused() {
+        for (Kernel k : kernels()) {
+            // 2^22 * 2^21 * 2^21 is 2^64: 0 in a long.
+            assertThrows(IllegalArgumentException.class, () -> k.factory.newTerrain(1 << 22, 1 << 21, 1 << 21), k.name);
+            assertThrows(IllegalArgumentException.class, () -> k.factory.newTerrain(0, 1, 1), k.name);
+            assertThrows(IllegalArgumentException.class, () -> k.factory.newBatch(1 << 30, PhysicsMode.VANILLA, 0), k.name);
+        }
+    }
+
+    @Test
+    void closingTwiceDoesNothing() {
+        for (Kernel k : kernels()) {
+            BodyBatch batch = k.factory.newBatch(16, PhysicsMode.VANILLA, 0);
+            TerrainView terrain = k.factory.newTerrain(1, 1, 1);
+            assertDoesNotThrow(() -> {
+                batch.close();
+                batch.close();
+                terrain.close();
+                terrain.close();
+            }, k.name);
+        }
+    }
+
+    @Test
+    void thereIsRoomFor254Frictions() {
+        for (Kernel k : kernels()) {
+            try (TerrainView terrain = k.factory.newTerrain(1, 1, 1)) {
+                assertEquals(CellClass.SOLID_DEFAULT, terrain.solidClass(0.6F));
+                for (int i = 1; i < 254; i++) {
+                    int cellClass = terrain.solidClass(i);
+                    assertTrue(CellClass.isSolid(cellClass));
+                    assertEquals(i, terrain.friction(cellClass));
+                }
+                String message = assertThrows(IllegalStateException.class, () -> terrain.solidClass(1000), k.name).getMessage();
+                assertTrue(message.contains("254"), message);
             }
         }
     }

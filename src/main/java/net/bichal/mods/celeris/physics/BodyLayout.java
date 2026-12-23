@@ -1,5 +1,7 @@
 package net.bichal.mods.celeris.physics;
 
+import net.bichal.mods.celeris.util.math.BranchlessTables;
+
 /**
  * Off-heap Structure-of-Arrays layout of a {@link BodyBatch}. Mirrors
  * {@code native/include/celeris_physics.h} exactly; {@code
@@ -17,6 +19,9 @@ package net.bichal.mods.celeris.physics;
  * ├─ u32 column 2  CELL_HASH
  * └─ u32 column 3  SORTED
  * </pre>
+ *
+ * The off-heap batches put the broadphase's buckets and pairs after the slab, in the same allocation
+ * ({@link #bucketsOffset}, {@link #pairsOffset}, {@link #blockBytes}).
  *
  * <p>With the capacity a multiple of {@link #LANE_PAD}, every f64 column is a
  * whole number of 128-byte blocks and every u32 column a whole number of
@@ -90,12 +95,15 @@ public final class BodyLayout {
     public static final int SORTED = 3;
     public static final int U32_COLUMNS = 4;
 
+    /** Largest capacity: {@link #bucketCount} still fits an int. */
+    private static final int MAX_CAPACITY = 1 << 29;
+
     private BodyLayout() {
     }
 
     /** Rounds a requested capacity up to a multiple of {@link #LANE_PAD}. */
     public static int roundCapacity(int requested) {
-        if (requested <= 0 || requested > (Integer.MAX_VALUE - LANE_PAD)) {
+        if (requested <= 0 || requested > MAX_CAPACITY) {
             throw new IllegalArgumentException("capacity out of range: " + requested);
         }
         return (requested + LANE_PAD - 1) & -LANE_PAD;
@@ -111,6 +119,21 @@ public final class BodyLayout {
 
     public static long u32Offset(int column, int capacity) {
         return (long) F64_COLUMNS * capacity * 8L + (long) column * capacity * 4L;
+    }
+
+    /** Where the broadphase's hash buckets start: {@link #bucketCount} + 1 ints. */
+    static long bucketsOffset(int capacity) {
+        return slabBytes(capacity);
+    }
+
+    /** Where the broadphase's pairs start: two ints each. */
+    static long pairsOffset(int capacity) {
+        return BranchlessTables.alignUp(bucketsOffset(capacity) + (bucketCount(capacity) + 1L) * Integer.BYTES, ALIGNMENT);
+    }
+
+    /** Everything an off-heap batch allocates, in one block. */
+    static long blockBytes(int capacity, int pairCapacity) {
+        return pairsOffset(capacity) + pairCapacity * 2L * Integer.BYTES;
     }
 
     /** Same encoding as the native {@code cp_layout_signature()}. */

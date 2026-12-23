@@ -1,10 +1,12 @@
 package net.bichal.mods.celeris.physics;
 
+import net.bichal.mods.celeris.util.RawMemory;
+
 import static net.bichal.mods.celeris.physics.BodyLayout.*;
-import static net.bichal.mods.celeris.physics.RawMemory.UNSAFE;
+import static net.bichal.mods.celeris.util.RawMemory.UNSAFE;
 
 /**
- * {@link BodyBatch} over one 64-byte-aligned off-heap slab, stepped by the
+ * {@link BodyBatch} over one 64-byte-aligned off-heap block, stepped by the
  * native kernel through JNI. Same layout and the same chunked parallel step as
  * {@code SegmentBodyBatch}; memory is reached with {@code Unsafe} instead of a
  * {@code MemorySegment}, so no FFM is needed. Slots are bounds-checked against
@@ -17,20 +19,20 @@ final class JniBodyBatch extends AbstractBodyBatch<JniTerrain> {
 
     /** {@code capacity} while open, 0 once closed: the bound every slot access checks. */
     private int limit;
-    private final RawMemory slab;
-    private final RawMemory buckets;
-    private final RawMemory pairs;
+    private final RawMemory block;
     private final long base;
+    private final long buckets;
+    private final long pairs;
     private final int bucketInts;
 
     JniBodyBatch(int requestedCapacity, PhysicsMode mode, int pairCapacity) {
         super(requestedCapacity, mode, pairCapacity);
+        this.block = RawMemory.allocate(blockBytes(capacity, this.pairCapacity), ALIGNMENT);
         this.limit = capacity;
-        this.slab = RawMemory.allocate(slabBytes(capacity), ALIGNMENT);
-        this.base = slab.address;
+        this.base = block.address;
+        this.buckets = base + bucketsOffset(capacity);
+        this.pairs = base + pairsOffset(capacity);
         this.bucketInts = bucketCount(capacity) + 1;
-        this.buckets = RawMemory.allocate((long) bucketInts * Integer.BYTES, ALIGNMENT);
-        this.pairs = RawMemory.allocate(Math.max(8L, 8L * this.pairCapacity), ALIGNMENT);
         initPadding();
     }
 
@@ -111,8 +113,8 @@ final class JniBodyBatch extends AbstractBodyBatch<JniTerrain> {
     @Override
     public int broadphase(double margin, boolean stopAtCapacity) {
         checkOpen();
-        return JniPhysicsKernel.broadphase(base, capacity, size, buckets.address, bucketInts, margin,
-                pairs.address, pairCapacity, stopAtCapacity);
+        return JniPhysicsKernel.broadphase(base, capacity, size, buckets, bucketInts, margin,
+                pairs, pairCapacity, stopAtCapacity);
     }
 
     @Override
@@ -129,7 +131,7 @@ final class JniBodyBatch extends AbstractBodyBatch<JniTerrain> {
         if (Integer.compareUnsigned(k, limit == 0 ? 0 : pairCapacity) >= 0) {
             throw new IndexOutOfBoundsException("pair " + k + " of " + pairCapacity);
         }
-        return pairs.address + ((long) k << 3);
+        return pairs + ((long) k << 3);
     }
 
     @Override
@@ -138,8 +140,6 @@ final class JniBodyBatch extends AbstractBodyBatch<JniTerrain> {
             return;
         }
         limit = 0;
-        slab.free();
-        buckets.free();
-        pairs.free();
+        block.free();
     }
 }

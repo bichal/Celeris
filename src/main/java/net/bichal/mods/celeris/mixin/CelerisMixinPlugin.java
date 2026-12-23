@@ -4,9 +4,9 @@ import net.bichal.mods.celeris.config.CelerisSettings;
 import net.bichal.mods.celeris.config.EarlySettings;
 import net.bichal.mods.celeris.config.OtherMods;
 import org.objectweb.asm.tree.ClassNode;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +38,6 @@ public final class CelerisMixinPlugin implements IMixinConfigPlugin {
     public String getRefMapperConfig() {
         return null;
     }
-
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {

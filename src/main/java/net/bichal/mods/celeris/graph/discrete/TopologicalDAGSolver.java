@@ -1,9 +1,9 @@
 package net.bichal.mods.celeris.graph.discrete;
 
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import net.bichal.mods.celeris.core.dirty.DirtyQueue;
 import net.bichal.mods.celeris.core.topology.NetworkTopology;
 import net.bichal.mods.celeris.util.math.BranchlessTables;
-import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 
 /**
  * Cascading propagation in topological order over the dirty subgraph. Each

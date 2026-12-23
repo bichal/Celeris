@@ -6,10 +6,8 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -20,8 +18,8 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Unpacks the native libraries bundled in Celeris's jar
- * ({@code natives/<os>-<arch>/<file>}) to a file the JVM can load.
+ * Unpacks the native libraries bundled in the jar of Celeris, or of a mod that
+ * uses it, ({@code natives/<os>-<arch>/<file>}) to a file the JVM can load.
  *
  * <p>Libraries go to a per-user cache directory named after the SHA-256 of
  * their bytes, so every later launch reuses the same file instead of writing
@@ -41,7 +39,10 @@ public final class NativeLibraries {
     private NativeLibraries() {
     }
 
-    /** {@code "<os>-<arch>"} as used in the jar ({@code linux-x86_64}, {@code windows-aarch64}, ...), or {@code null} if Celeris ships no natives for this CPU. */
+    /**
+     * {@code "<os>-<arch>"} as used in the jar ({@code linux-x86_64}, {@code windows-aarch64}, ...), or {@code null}
+     * where no such library would load: a 32-bit CPU, or Android, whose launchers run the game on a C library of its own.
+     */
     public static String platform() {
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
         String cpu;
@@ -52,8 +53,13 @@ public final class NativeLibraries {
         } else {
             return null;
         }
-        String os = isWindows() ? "windows" : isMac() ? "macos" : "linux";
-        return os + "-" + cpu;
+        if (isWindows()) {
+            return "windows-" + cpu;
+        }
+        if (isMac()) {
+            return "macos-" + cpu;
+        }
+        return isAndroid() ? null : "linux-" + cpu;
     }
 
     public static boolean isWindows() {
@@ -64,25 +70,32 @@ public final class NativeLibraries {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
     }
 
+    /** Whether this JVM runs on Android: a Linux kernel with Android's own userland. */
+    private static boolean isAndroid() {
+        return System.getenv("ANDROID_ROOT") != null || Files.exists(Path.of("/system/build.prop"));
+    }
+
     /**
-     * Path of {@code natives/<platform>/<fileName>} from Celeris's jar,
-     * unpacked once per JVM.
+     * Path of {@code natives/<platform>/<fileName>} from the jar of {@code owner}, unpacked once per JVM.
      *
-     * @throws IllegalStateException if this platform has no such library or it cannot be written anywhere
+     * @param owner any class of the mod whose library it is
+     * @param fileName its name in the jar, normally {@link System#mapLibraryName}'s
+     * @throws IllegalStateException if this platform has no such library
+     * @throws UncheckedIOException if it cannot be written anywhere
      */
-    public static Path extract(String fileName) {
+    public static Path extract(Class<?> owner, String fileName) {
         String platform = platform();
         if (platform == null) {
-            throw new IllegalStateException("Celeris ships no native libraries for CPU architecture "
-                    + System.getProperty("os.arch"));
+            throw new IllegalStateException("no native libraries for " + System.getProperty("os.name") + " on "
+                    + System.getProperty("os.arch") + (isAndroid() ? " (Android)" : ""));
         }
         String resource = "natives/" + platform + "/" + fileName;
-        return EXTRACTED.computeIfAbsent(resource, r -> extract(r, fileName, cacheRoots()));
+        return EXTRACTED.computeIfAbsent(resource, r -> extract(owner, r, fileName, cacheRoots()));
     }
 
     /** Extraction itself, with the cache roots passed in (tests use a temporary one). */
-    static Path extract(String resource, String fileName, List<Path> cacheRoots) {
-        byte[] bytes = readResource(resource);
+    static Path extract(Class<?> owner, String resource, String fileName, List<Path> cacheRoots) {
+        byte[] bytes = readResource(owner, resource);
         String hash = sha256(bytes).substring(0, 16);
         IOException failure = null;
         for (Path root : cacheRoots) {
@@ -104,7 +117,7 @@ public final class NativeLibraries {
             if (failure != null) {
                 e.addSuppressed(failure);
             }
-            throw new UncheckedIOException("Celeris could not unpack " + resource, e);
+            throw new UncheckedIOException("could not unpack " + resource, e);
         }
     }
 
@@ -113,15 +126,8 @@ public final class NativeLibraries {
         if (matches(target, bytes)) {
             return target;
         }
-        Files.createDirectories(dir);
-        Path tmp = Files.createTempFile(dir, fileName, ".tmp");
         try {
-            Files.write(tmp, bytes);
-            try {
-                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            AtomicFiles.write(target, bytes);
         } catch (IOException e) {
             // Windows refuses to replace a DLL another running game has loaded;
             // if that file is already the right one, it is the one to use.
@@ -129,8 +135,6 @@ public final class NativeLibraries {
                 return target;
             }
             throw e;
-        } finally {
-            Files.deleteIfExists(tmp);
         }
         if (!matches(target, bytes)) {
             throw new IOException("Unpacked library does not match the jar: " + target);
@@ -148,8 +152,8 @@ public final class NativeLibraries {
         }
     }
 
-    private static byte[] readResource(String resource) {
-        try (InputStream in = NativeLibraries.class.getClassLoader().getResourceAsStream(resource)) {
+    private static byte[] readResource(Class<?> owner, String resource) {
+        try (InputStream in = owner.getClassLoader().getResourceAsStream(resource)) {
             if (in == null) {
                 throw new IllegalStateException("Bundled native library not found: " + resource
                         + " (this platform may not be supported, or the jar was built without it)");

@@ -6,6 +6,7 @@ import net.bichal.mods.celeris.util.math.BranchlessTables;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.function.LongConsumer;
 
 /**
  * Fixed-capacity, off-heap, lock-free multi-producer / single-consumer ring
@@ -17,14 +18,14 @@ import java.lang.invoke.VarHandle;
  * <h2>Contract</h2>
  * <ul>
  *   <li><b>Multiple producer threads</b> may call {@link #tryPublish} concurrently.</li>
- *   <li><b>Exactly one consumer thread</b> may call {@link #tryConsume} or
+ *   <li><b>Exactly one consumer thread</b> may call {@link #tryConsume(long)} or
  *       {@link #tryConsumeBatch} at a time. Calling either from more than one
  *       thread concurrently is undefined behavior -- {@code readCursor} is not
  *       CAS-guarded, only the write side is.</li>
  *   <li>{@code capacityPow2} must be a power of two. Slots are packed densely
  *       (four 16-byte slots share a 64-byte line); {@code -Dceleris.ringbuffer.padSlots=true}
  *       pads each slot to a cache line to avoid false sharing between producers.</li>
- *   <li>{@link #tryPublish} and {@link #tryConsume}/{@link #tryConsumeBatch}
+ *   <li>{@link #tryPublish} and {@link #tryConsume(long)}/{@link #tryConsumeBatch}
  *       never block: a full ring makes {@code tryPublish} return {@code
  *       false} immediately, and an empty ring makes the consume methods
  *       return {@code false}/{@code 0} immediately. Callers own the retry
@@ -35,7 +36,7 @@ import java.lang.invoke.VarHandle;
  * <h2>Payload transport</h2>
  * Every real caller in this codebase transports slots of exactly {@code
  * Long.BYTES}, so the primary API works in terms of {@code long} values
- * directly ({@link #tryPublish(long)}, {@link #tryConsume()}) with no
+ * directly ({@link #tryPublish(long)}, {@link #tryConsume(long)}) with no
  * caller-supplied memory at all. The {@code MemoryBackend}-handle overloads
  * ({@link #tryPublish(MemoryBackend, long, long)} etc.) remain for payloads
  * wider than 8 bytes.
@@ -267,6 +268,11 @@ public final class MpscRingBuffer implements AutoCloseable {
         setStateRelease(slotIndex, reservationTicket);
     }
 
+    /** Publishes a reserved slot whose payload lives elsewhere (keyed by {@link #slotIndexFor}). */
+    public void publishReservedNoPayload(long reservationTicket) {
+        setStateRelease(reservationTicket & indexMask, reservationTicket);
+    }
+
     /**
      * Second half of a split publish: writes the payload and makes the
      * slot reserved by {@code reservationTicket} visible to the consumer.
@@ -276,11 +282,6 @@ public final class MpscRingBuffer implements AutoCloseable {
      * consumer's matching acquire-load, exactly like {@link
      * #tryPublishIndexed(MemoryBackend, long, long)} does for its own internal payload write.
      */
-    /** Publishes a reserved slot whose payload lives elsewhere (keyed by {@link #slotIndexFor}). */
-    public void publishReservedNoPayload(long reservationTicket) {
-        setStateRelease(reservationTicket & indexMask, reservationTicket);
-    }
-
     public void publishReserved(long reservationTicket, MemoryBackend srcBackend, long srcHandle, long srcOffset) {
         long slotIndex = reservationTicket & indexMask;
         writePayloadOrSkip(srcBackend, srcHandle, srcOffset, slotIndex, reservationTicket);
@@ -332,47 +333,20 @@ public final class MpscRingBuffer implements AutoCloseable {
      * Fast path: consumes an 8-byte value directly. Returns {@code
      * emptySentinel} if nothing was available -- pick a value that can
      * never be a legitimate payload (e.g. {@code -1L} for indices).
-     * Allocation-free; prefer this over {@link #tryConsume()}.
      */
     public long tryConsume(long emptySentinel) {
-        long ticket = readCursor.getPlain();
-        long slotIndex = ticket & indexMask;
-
-        long published = getStateAcquire(slotIndex);
-        if (published != ticket) {
+        long slotIndex = peekIndexedNoPayload();
+        if (slotIndex < 0) {
             return emptySentinel;
         }
-
         long value = backend.getLong(dataHandle, payloadOffset(slotIndex));
-        setState(slotIndex, -1L);
-        readCursor.setRelease(ticket + 1L);
-        return value;
-    }
-
-    /**
-     * Boxing variant of {@link #tryConsume(long)}; returns {@code null} if
-     * nothing was available. Allocates on every non-cached value.
-     *
-     * @deprecated use {@link #tryConsume(long)} with a sentinel, or
-     *             {@link #tryConsumeBatch(long[], int, int)}.
-     */
-    @Deprecated
-    public Long tryConsume() {
-        long ticket = readCursor.getPlain();
-        long slotIndex = ticket & indexMask;
-        if (getStateAcquire(slotIndex) != ticket) {
-            return null;
-        }
-        long value = backend.getLong(dataHandle, payloadOffset(slotIndex));
-        setState(slotIndex, -1L);
-        readCursor.setRelease(ticket + 1L);
+        releaseConsumedNoPayload();
         return value;
     }
 
     /** True if at least one slot is published and ready for the consumer. */
     public boolean hasNext() {
-        long ticket = readCursor.getPlain();
-        return getStateAcquire(ticket & indexMask) == ticket;
+        return peekIndexedNoPayload() >= 0;
     }
 
     /**
@@ -394,16 +368,10 @@ public final class MpscRingBuffer implements AutoCloseable {
      * @return the drained slot index, or {@code -1} if nothing was available
      */
     public long tryConsumeIndexedNoPayload() {
-        long ticket = readCursor.getPlain();
-        long slotIndex = ticket & indexMask;
-
-        long published = getStateAcquire(slotIndex);
-        if (published != ticket) {
-            return -1L;
+        long slotIndex = peekIndexedNoPayload();
+        if (slotIndex >= 0) {
+            releaseConsumedNoPayload();
         }
-
-        setState(slotIndex, -1L);
-        readCursor.setRelease(ticket + 1L);
         return slotIndex;
     }
 
@@ -421,17 +389,11 @@ public final class MpscRingBuffer implements AutoCloseable {
      *         {@code -1} if nothing was available
      */
     public long tryConsumeIndexed(MemoryBackend dstBackend, long dstHandle, long dstOffset) {
-        long ticket = readCursor.getPlain();
-        long slotIndex = ticket & indexMask;
-
-        long published = getStateAcquire(slotIndex);
-        if (published != ticket) {
-            return -1L;
+        long slotIndex = peekIndexedNoPayload();
+        if (slotIndex >= 0) {
+            readPayload(dstBackend, dstHandle, dstOffset, slotIndex);
+            releaseConsumedNoPayload();
         }
-
-        readPayload(dstBackend, dstHandle, dstOffset, slotIndex);
-        setState(slotIndex, -1L);
-        readCursor.setRelease(ticket + 1L);
         return slotIndex;
     }
 
@@ -473,22 +435,30 @@ public final class MpscRingBuffer implements AutoCloseable {
     public int tryConsumeBatch(long[] dst, int dstOffset, int maxItems) {
         long ticket = readCursor.getPlain();
         int drained = 0;
-
-        while (drained < maxItems) {
-            long slotIndex = (ticket + drained) & indexMask;
-            long published = getStateAcquire(slotIndex);
-            if (published != ticket + drained) {
-                break;
+        try {
+            while (drained < maxItems) {
+                long slotIndex = (ticket + drained) & indexMask;
+                if (getStateAcquire(slotIndex) != ticket + drained) {
+                    break;
+                }
+                dst[dstOffset + drained] = backend.getLong(dataHandle, payloadOffset(slotIndex));
+                setState(slotIndex, -1L);
+                drained++;
             }
-            dst[dstOffset + drained] = backend.getLong(dataHandle, payloadOffset(slotIndex));
-            setState(slotIndex, -1L);
-            drained++;
-        }
-
-        if (drained > 0) {
-            readCursor.setRelease(ticket + drained);
+        } finally {
+            commit(ticket, drained);
         }
         return drained;
+    }
+
+    /**
+     * Hands the slots of a batch back to the producers in one release. Batches call it even when one
+     * throws half way: a slot marked free that the cursor never passes would stop the consumer forever.
+     */
+    private void commit(long firstTicket, int drained) {
+        if (drained > 0) {
+            readCursor.setRelease(firstTicket + drained);
+        }
     }
 
     /**
@@ -499,32 +469,29 @@ public final class MpscRingBuffer implements AutoCloseable {
      * exactly what {@link #tryConsumeBatch} does).
      *
      * @param indexSink called once per drained item, in order, with its
-     *                  slot index; may be {@code null}
+     *                  slot index; may be {@code null}. If it throws, the
+     *                  items up to and including that one are consumed.
      * @return number of items actually drained (0 if none were ready)
      */
     public int tryConsumeBatchIndexed(MemoryBackend dstBackend, long dstHandle, long dstOffset, long slotStrideOut,
-                                       int maxItems, java.util.function.LongConsumer indexSink) {
+                                       int maxItems, LongConsumer indexSink) {
         long ticket = readCursor.getPlain();
         int drained = 0;
-
-        while (drained < maxItems) {
-            long slotIndex = (ticket + drained) & indexMask;
-            long published = getStateAcquire(slotIndex);
-            if (published != ticket + drained) {
-                break;
+        try {
+            while (drained < maxItems) {
+                long slotIndex = (ticket + drained) & indexMask;
+                if (getStateAcquire(slotIndex) != ticket + drained) {
+                    break;
+                }
+                readPayload(dstBackend, dstHandle, dstOffset + (long) drained * slotStrideOut, slotIndex);
+                setState(slotIndex, -1L);
+                drained++;
+                if (indexSink != null) {
+                    indexSink.accept(slotIndex);
+                }
             }
-
-            long outOffset = dstOffset + (long) drained * slotStrideOut;
-            readPayload(dstBackend, dstHandle, outOffset, slotIndex);
-            setState(slotIndex, -1L);
-            if (indexSink != null) {
-                indexSink.accept(slotIndex);
-            }
-            drained++;
-        }
-
-        if (drained > 0) {
-            readCursor.setRelease(ticket + drained);
+        } finally {
+            commit(ticket, drained);
         }
         return drained;
     }

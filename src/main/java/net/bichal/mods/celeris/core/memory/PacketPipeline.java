@@ -8,23 +8,18 @@ import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
  * CompressionCodec} {@link CelerisCodecs} selected (native zstd on the FFM
  * and Unsafe backends, deflate in compat mode) -- this class itself is codec-agnostic
  * and backend-agnostic, operating purely through {@link MemoryBackend}
- * handles.
+ * handles. Not thread-safe: each instance reuses its scratch memory.
  */
 public final class PacketPipeline implements AutoCloseable {
-
-    private static final long SCRATCH_ALIGNMENT_BYTES = 64L;
-    private static final int SCRATCH_GROWTH_SHIFT = 1;
 
     private final int compressionThresholdBytes;
     private final int compressionLevel;
     private final MemoryBackend backend;
     private final CompressionCodec codec;
 
-    @SuppressWarnings("FieldMayBeFinal")
-    private long encodeScratchHandle = -1L;
-    private long encodeScratchCapacity;
-    private long decodeScratchHandle = -1L;
-    private long decodeScratchCapacity;
+    // One each, so decoding never overwrites an EncodedFrame the caller still holds.
+    private final Scratch encodeScratch = new Scratch();
+    private final Scratch decodeScratch = new Scratch();
 
     public PacketPipeline(int compressionThresholdBytes, int compressionLevel) {
         this(compressionThresholdBytes, compressionLevel, CelerisRuntime.backend(), CelerisCodecs.compressionCodec());
@@ -37,33 +32,6 @@ public final class PacketPipeline implements AutoCloseable {
         this.codec = codec;
     }
 
-    // Separate encode/decode scratch: a shared buffer let decodeInbound overwrite
-    // an EncodedFrame the caller was still holding, and encodeOutbound passed the
-    // never-updated encodeScratchCapacity (always 0) as the destination size.
-    private long ensureEncodeScratch(long requiredBytes) {
-        if (encodeScratchHandle < 0 || encodeScratchCapacity < requiredBytes) {
-            if (encodeScratchHandle >= 0) {
-                backend.free(encodeScratchHandle);
-            }
-            long grown = Math.max(requiredBytes, encodeScratchCapacity << SCRATCH_GROWTH_SHIFT);
-            encodeScratchHandle = backend.allocate(grown, SCRATCH_ALIGNMENT_BYTES);
-            encodeScratchCapacity = grown;
-        }
-        return encodeScratchHandle;
-    }
-
-    private long ensureDecodeScratch(long requiredBytes) {
-        if (decodeScratchHandle < 0 || decodeScratchCapacity < requiredBytes) {
-            if (decodeScratchHandle >= 0) {
-                backend.free(decodeScratchHandle);
-            }
-            long grown = Math.max(requiredBytes, decodeScratchCapacity << SCRATCH_GROWTH_SHIFT);
-            decodeScratchHandle = backend.allocate(grown, SCRATCH_ALIGNMENT_BYTES);
-            decodeScratchCapacity = grown;
-        }
-        return decodeScratchHandle;
-    }
-
     /** Compresses only if it actually helps; below the threshold, or if compression didn't shrink the payload, returns the input unchanged with {@code compressed=false}. */
     public EncodedFrame encodeOutbound(long payloadHandle, long payloadOffset, long payloadSize) {
         if (payloadSize < compressionThresholdBytes) {
@@ -71,8 +39,8 @@ public final class PacketPipeline implements AutoCloseable {
         }
 
         long bound = codec.compressBound(payloadSize);
-        long dstHandle = ensureEncodeScratch(bound);
-        long written = codec.compress(backend, dstHandle, encodeScratchCapacity, payloadHandle, payloadOffset, payloadSize, compressionLevel);
+        long dstHandle = encodeScratch.atLeast(bound);
+        long written = codec.compress(backend, dstHandle, bound, payloadHandle, payloadOffset, payloadSize, compressionLevel);
 
         if (written >= payloadSize) {
             return new EncodedFrame(payloadHandle, payloadOffset, payloadSize, false);
@@ -80,24 +48,54 @@ public final class PacketPipeline implements AutoCloseable {
         return new EncodedFrame(dstHandle, 0L, written, true);
     }
 
-    /** Reverses {@link #encodeOutbound}; {@code compressed} and {@code knownDecompressedSize} must be whatever the encoding side reported. */
+    /**
+     * Reverses {@link #encodeOutbound}; {@code compressed} and {@code knownDecompressedSize} must be whatever the encoding side reported.
+     *
+     * @throws IllegalStateException if the frame is malformed or does not decompress to exactly {@code knownDecompressedSize} bytes
+     */
     public DecodedFrame decodeInbound(long frameHandle, long frameOffset, long frameSize, boolean compressed, long knownDecompressedSize) {
         if (!compressed) {
             return new DecodedFrame(frameHandle, frameOffset, frameSize);
         }
 
-        long dstHandle = ensureDecodeScratch(knownDecompressedSize);
-        long written = codec.decompress(backend, dstHandle, decodeScratchCapacity, frameHandle, frameOffset, frameSize);
+        long dstHandle = decodeScratch.atLeast(knownDecompressedSize);
+        long written = codec.decompress(backend, dstHandle, knownDecompressedSize, frameHandle, frameOffset, frameSize);
+        if (written != knownDecompressedSize) {
+            throw new IllegalStateException("Celeris frame decompressed to " + written + " bytes instead of "
+                    + knownDecompressedSize);
+        }
         return new DecodedFrame(dstHandle, 0L, written);
     }
 
     @Override
     public void close() {
-        if (encodeScratchHandle >= 0) {
-            backend.free(encodeScratchHandle);
+        encodeScratch.free();
+        decodeScratch.free();
+    }
+
+    /** A buffer that grows to the largest size asked of it. */
+    private final class Scratch {
+
+        private static final long ALIGNMENT_BYTES = 64L;
+
+        /** 0: nothing allocated. */
+        private long handle;
+        private long capacity;
+
+        long atLeast(long bytes) {
+            if (handle == 0L || capacity < bytes) {
+                long grown = Math.max(bytes, capacity << 1);
+                free();
+                handle = backend.allocate(grown, ALIGNMENT_BYTES);
+                capacity = grown;
+            }
+            return handle;
         }
-        if (decodeScratchHandle >= 0) {
-            backend.free(decodeScratchHandle);
+
+        void free() {
+            backend.free(handle);
+            handle = 0L;
+            capacity = 0L;
         }
     }
 

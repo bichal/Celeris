@@ -1,11 +1,11 @@
 package net.bichal.mods.celeris.graph.segmented;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.bichal.mods.celeris.core.topology.ConnectionMask;
 import net.bichal.mods.celeris.core.topology.NetworkTopology;
 import net.bichal.mods.celeris.core.topology.NodeId;
 import net.bichal.mods.celeris.util.math.BranchlessTables;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import java.util.ArrayList;
 import java.util.Collection;

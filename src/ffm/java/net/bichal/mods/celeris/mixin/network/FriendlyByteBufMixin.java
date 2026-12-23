@@ -1,9 +1,9 @@
 package net.bichal.mods.celeris.mixin.network;
 
+import io.netty.buffer.ByteBuf;
 import net.bichal.mods.celeris.core.memory.backend.CelerisRuntime;
 import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
 import net.bichal.mods.celeris.util.SegmentAccess;
-import io.netty.buffer.ByteBuf;
 import net.minecraft.network.FriendlyByteBuf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;

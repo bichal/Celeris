@@ -1,9 +1,15 @@
 package net.bichal.mods.celeris.physics;
 
 import net.bichal.mods.celeris.core.memory.backend.CelerisRuntime;
-import java.lang.reflect.InvocationTargetException;
+import net.bichal.mods.celeris.util.LoadFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Entry point of the batch physics engine. Selected once per JVM, like
@@ -13,8 +19,9 @@ import org.slf4j.LoggerFactory;
  * <p>The default is the pure-Java kernel. The native kernel is opt-in, because
  * it is faster in the kernel itself (1.5x to 2x) but only a mod whose own work
  * leaves room for that gains anything from it. A mod that wants it calls
- * {@link #allowNative(String)} from its initialiser, before the first batch is
- * created; the player or developer keeps the last word with
+ * {@link #allowNative(String)} from its initialiser, before anything here that
+ * chooses the engine: {@link #newBatch}, {@link #newTerrain}, {@link #isAvailable()}
+ * and {@link #engineName()}. The player or developer keeps the last word with
  * {@code -Dceleris.physics.engine}. The engines, in the order tried once native
  * is allowed:
  *
@@ -46,20 +53,24 @@ public final class CelerisPhysics {
     private static final String JNI_FACTORY_CLASS = "net.bichal.mods.celeris.physics.JniPhysicsFactory";
     private static final String FFM_FACTORY_CLASS = "net.bichal.mods.celeris.physics.SegmentPhysicsFactory";
 
+    private static final String ENGINE_PROPERTY = "celeris.physics.engine";
+    /** Values of {@link #ENGINE_PROPERTY}. */
+    private static final List<String> ENGINES = List.of("auto", "java", "jni", "ffm", "off");
+
     private static volatile PhysicsFactory factory;
     private static volatile String unavailableReason;
     private static volatile ChunkWorkers workers;
     /** Mods that asked for the native kernel, in the order they asked. */
-    private static final java.util.Set<String> NATIVE_REQUESTS = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+    private static final Set<String> NATIVE_REQUESTS = Collections.synchronizedSet(new LinkedHashSet<>());
 
     private CelerisPhysics() {
     }
 
     /**
      * Asks for the native kernel on behalf of {@code modId}. Call it from the
-     * mod's initialiser, before the first {@link #newBatch} / {@link #isAvailable()}
-     * / {@link #engineName()}: the engine is chosen once per JVM, and a request
-     * that comes after is logged and has no effect. It is only a request: with
+     * mod's initialiser: the engine is chosen once per JVM, by the first call to any
+     * other method here but {@link #workers()}, and a request that comes after is
+     * logged and has no effect. It is only a request: with
      * {@code -Dceleris.physics.engine=java} the Java kernel runs anyway, and if the
      * native library cannot load, the Java kernel takes over.
      */
@@ -70,9 +81,9 @@ public final class CelerisPhysics {
         NATIVE_REQUESTS.add(modId);
         PhysicsFactory chosen = factory;
         if (chosen != null && !chosen.engineName().startsWith("native")
-                && !"java".equalsIgnoreCase(System.getProperty("celeris.physics.engine"))) {
+                && !"java".equalsIgnoreCase(System.getProperty(ENGINE_PROPERTY))) {
             LOGGER.warn("Celeris: {} asked for the native physics kernel after the engine was chosen ({}); "
-                    + "call CelerisPhysics.allowNative before the first batch is created", modId, chosen.engineName());
+                    + "call CelerisPhysics.allowNative from the mod's initialiser", modId, chosen.engineName());
         }
     }
 
@@ -83,11 +94,8 @@ public final class CelerisPhysics {
      * Java). Unknown values count as unset.
      */
     static String policy(String property, boolean nativeRequested) {
-        if (property != null) {
-            String p = property.toLowerCase(java.util.Locale.ROOT);
-            if (java.util.List.of("auto", "off", "java", "jni", "ffm").contains(p)) {
-                return p;
-            }
+        if (property != null && ENGINES.contains(property.toLowerCase(Locale.ROOT))) {
+            return property.toLowerCase(Locale.ROOT);
         }
         return nativeRequested ? "auto" : "java";
     }
@@ -152,13 +160,13 @@ public final class CelerisPhysics {
     }
 
     private static void select() {
-        String property = System.getProperty("celeris.physics.engine");
-        if (property != null && !java.util.List.of("auto", "off", "java", "jni", "ffm").contains(property.toLowerCase(java.util.Locale.ROOT))) {
-            LOGGER.warn("Celeris: unknown -Dceleris.physics.engine={} (expected auto, java, jni, ffm or off); ignoring it", property);
+        String property = System.getProperty(ENGINE_PROPERTY);
+        if (property != null && !ENGINES.contains(property.toLowerCase(Locale.ROOT))) {
+            LOGGER.warn("Celeris: unknown -D{}={} (expected one of {}); ignoring it", ENGINE_PROPERTY, property, ENGINES);
         }
-        java.util.List<String> requesters;
+        List<String> requesters;
         synchronized (NATIVE_REQUESTS) {
-            requesters = new java.util.ArrayList<>(NATIVE_REQUESTS);
+            requesters = List.copyOf(NATIVE_REQUESTS);
         }
         String engine = policy(property, !requesters.isEmpty());
         if ("off".equals(engine)) {
@@ -166,7 +174,7 @@ public final class CelerisPhysics {
             LOGGER.info("Celeris physics engine disabled (-Dceleris.physics.engine=off)");
             return;
         }
-        String skipped = null;
+        String skipped;
         if ("java".equals(engine)) {
             skipped = property != null && "java".equalsIgnoreCase(property)
                     ? "-Dceleris.physics.engine=java"
@@ -175,17 +183,17 @@ public final class CelerisPhysics {
         } else if (CelerisRuntime.isCompatModeForced()) {
             skipped = "compat mode";
         } else {
-            StringBuilder failures = new StringBuilder();
-            if (!"ffm".equals(engine) && load(JNI_FACTORY_CLASS, "jni", failures)) {
+            LoadFailures failures = new LoadFailures();
+            if (!"ffm".equals(engine) && load("jni", JNI_FACTORY_CLASS, failures)) {
                 return;
             }
             if (!"jni".equals(engine)) {
                 if (!CelerisRuntime.isFfmActive()) {
-                    append(failures, Runtime.version().feature() == 21
+                    failures.add(Runtime.version().feature() == 21
                             ? "ffm: FFM not available; on Java 21 add --enable-preview"
                             : "ffm: FFM not available in this jar on Java " + Runtime.version().feature()
                                     + " (1.21.x jars use FFM only on Java 21 with --enable-preview)");
-                } else if (load(FFM_FACTORY_CLASS, "ffm", failures)) {
+                } else if (load("ffm", FFM_FACTORY_CLASS, failures)) {
                     return;
                 }
             }
@@ -197,29 +205,15 @@ public final class CelerisPhysics {
     }
 
     /** Instantiates one native factory; on success it becomes the engine, on failure the reason is added to {@code failures}. */
-    private static boolean load(String className, String label, StringBuilder failures) {
+    private static boolean load(String label, String className, LoadFailures failures) {
         try {
             factory = (PhysicsFactory) Class.forName(className).getDeclaredConstructor().newInstance();
             LOGGER.info("Celeris physics engine: {}{}", factory.engineName(),
-                    failures.length() > 0 ? " (skipped: " + failures + ")" : "");
+                    failures.isEmpty() ? "" : " (skipped: " + failures + ")");
             return true;
         } catch (Throwable t) {
-            // The constructor runs reflectively: report what it threw, not the wrapper.
-            Throwable cause = t instanceof InvocationTargetException && t.getCause() != null ? t.getCause() : t;
-            if (cause instanceof ExceptionInInitializerError && cause.getCause() != null) {
-                cause = cause.getCause();
-            }
-            append(failures, label + ": " + cause.getClass().getSimpleName() + ": " + cause.getMessage()
-                    + (cause instanceof IllegalCallerException && Runtime.version().feature() == 21
-                            ? " (on Java 21 --enable-native-access blocks FFM calls from mods: remove it, or use JNI)" : ""));
+            failures.add(label, t);
             return false;
         }
-    }
-
-    private static void append(StringBuilder failures, String reason) {
-        if (failures.length() > 0) {
-            failures.append("; ");
-        }
-        failures.append(reason);
     }
 }

@@ -1,8 +1,15 @@
+import net.bichal.mods.celeris.api.CelerisFeatures;
 import net.bichal.mods.celeris.api.simd.VectorOperations;
+import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
+import net.bichal.mods.celeris.core.memory.backend.HeapMemoryBackend;
+import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
+import net.bichal.mods.celeris.core.memory.backend.UnsafeMemoryBackend;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -26,7 +33,7 @@ class VectorBackendParityTest {
 
     @Test
     void elementWiseOperationsAreBitIdentical() {
-        assumeTrue(net.bichal.mods.celeris.api.CelerisFeatures.isSimdActive(), "jdk.incubator.vector not present");
+        assumeTrue(CelerisFeatures.isSimdActive(), "jdk.incubator.vector not present");
         for (int n : new int[] {1, 3, 7, 8, 16, 33, 64, 1000}) {
             float[] a = randoms(n, n);
             float[] b = randoms(n, n + 1);
@@ -46,7 +53,7 @@ class VectorBackendParityTest {
 
     @Test
     void reductionsAreCloseToTheSequentialResult() {
-        assumeTrue(net.bichal.mods.celeris.api.CelerisFeatures.isSimdActive(), "jdk.incubator.vector not present");
+        assumeTrue(CelerisFeatures.isSimdActive(), "jdk.incubator.vector not present");
         for (int n : new int[] {1, 3, 7, 8, 16, 33, 64, 1000}) {
             float[] a = randoms(n, 100 + n);
             float[] b = randoms(n, 200 + n);
@@ -61,6 +68,29 @@ class VectorBackendParityTest {
             double tolerance = magnitude * n * 1.2e-7;
             assertTrue(Math.abs(VectorOperations.dotProduct(a, b, n) - exactDot) <= tolerance, "dot " + n);
             assertTrue(Math.abs(VectorOperations.sum(a, n) - exactSum) <= tolerance, "sum " + n);
+        }
+    }
+
+    @Test
+    void byteOperationsAgreeOnEveryBackend() {
+        int size = 300;
+        byte[] data = new byte[size];
+        new Random(5).nextBytes(data);
+        for (int amount : new int[] {Integer.MIN_VALUE, -1, 0, 1, 100, 254, 255, 256, Integer.MAX_VALUE}) {
+            byte[] expected = data.clone();
+            for (int i = 0; i < size && amount > 0; i++) {
+                expected[i] = (byte) Math.max(0, (data[i] & 0xFF) - (long) amount);
+            }
+            for (MemoryBackend memory : List.of(new HeapMemoryBackend(), new UnsafeMemoryBackend(), new FfmMemoryBackend())) {
+                try (memory) {
+                    long handle = memory.allocate(size, 8);
+                    memory.copyFromHeap(handle, 0, data, 0, size);
+                    VectorOperations.saturatingSubtractBytes(memory, handle, 0, size, amount);
+                    byte[] result = new byte[size];
+                    memory.copyToHeap(handle, 0, result, 0, size);
+                    assertArrayEquals(expected, result, memory.name() + ", amount " + amount);
+                }
+            }
         }
     }
 }

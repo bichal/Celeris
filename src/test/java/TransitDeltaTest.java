@@ -14,6 +14,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("unused")
@@ -239,5 +240,22 @@ class TransitDeltaTest {
         assertEquals(4f, TransitMotion.limitBehind(9f, 4.25f, 0.25f));
         assertEquals(0f, TransitMotion.limitBehind(9f, 0.1f, 0.25f));
         assertEquals(1f, TransitMotion.limitBehind(1f, 4.25f, 0.25f));
+    }
+
+    @Test
+    void ticksThatOverflowAreRefused() {
+        TransitDelta.Writer writer = new TransitDelta.Writer();
+        assertThrows(IllegalArgumentException.class, () -> writer.reset(-1));
+        assertThrows(IllegalArgumentException.class, () -> writer.reset(Long.MAX_VALUE));
+        long last = Long.MAX_VALUE - TransitDelta.MAX_TICK_DELTA;
+        writer.reset(last);
+        assertTrue(writer.leave(1, Long.MAX_VALUE));
+        byte[] message = writer.toBytes();
+        assertTrue(TransitDelta.read(message, message.length, new Log()));
+        // The base tick is the varlong after the magic and the version; its last bits make it larger.
+        message[8] |= 0x7F;
+        message[9] |= 0x7F;
+        message[10] |= 0x7F;
+        assertFalse(TransitDelta.read(message, message.length, new Log()));
     }
 }

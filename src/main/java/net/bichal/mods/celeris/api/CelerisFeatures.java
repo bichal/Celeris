@@ -1,8 +1,8 @@
 package net.bichal.mods.celeris.api;
 
+import net.bichal.mods.celeris.api.simd.VectorOperations;
 import net.bichal.mods.celeris.core.memory.CelerisCodecs;
 import net.bichal.mods.celeris.core.memory.backend.CelerisRuntime;
-import net.bichal.mods.celeris.api.simd.VectorOperations;
 
 /**
  * One-stop check for what Celeris is actually running on <em>right now</em>

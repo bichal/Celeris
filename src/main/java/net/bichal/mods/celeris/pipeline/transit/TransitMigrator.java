@@ -1,9 +1,9 @@
 package net.bichal.mods.celeris.pipeline.transit;
 
-import net.bichal.mods.celeris.graph.segmented.GraphSegment;
-import net.bichal.mods.celeris.graph.segmented.PayloadMigrator;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import net.bichal.mods.celeris.graph.segmented.GraphSegment;
+import net.bichal.mods.celeris.graph.segmented.PayloadMigrator;
 
 import java.util.Arrays;
 import java.util.List;

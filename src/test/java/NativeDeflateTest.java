@@ -107,6 +107,8 @@ class NativeDeflateTest {
         assertThrows(IndexOutOfBoundsException.class, () -> NativeDeflate.compress(small, 0, 10, new byte[100], 1, 100, 1));
         assertThrows(IndexOutOfBoundsException.class, () -> NativeDeflate.decompress(small, -1, 5, new byte[100], 0, 100));
         assertThrows(IndexOutOfBoundsException.class, () -> NativeDeflate.decompress(small, 0, 10, new byte[5], 0, 6));
+        assertThrows(IllegalArgumentException.class, () -> NativeDeflate.compress(1L, -1, 1L, 10, 1));
+        assertThrows(IllegalArgumentException.class, () -> NativeDeflate.decompress(1L, 10, 1L, -1));
     }
 
     @Test
