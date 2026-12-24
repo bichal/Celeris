@@ -16,17 +16,13 @@ import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
  * <pre>
  *   bits [0..3] signal level      (0-15, matches vanilla attenuation range)
  *   bit  [4]    is source          (never decays, e.g. a lever/block)
- *   bit  [5]    has deferred delay (repeater-style -- propagates next pass, not this one)
- *   bit  [6]    locked             (repeater locking semantics)
- *   bit  [7]    reserved
+ *   bits [5..7] reserved
  * </pre>
  */
 public final class DiscreteNodeStore implements AutoCloseable {
 
     private static final int SIGNAL_MASK = 0x0F;
     private static final int SOURCE_BIT = 1 << 4;
-    private static final int DEFERRED_BIT = 1 << 5;
-    private static final int LOCKED_BIT = 1 << 6;
 
     private final MemoryBackend backend;
     private long stateHandle;
@@ -79,34 +75,14 @@ public final class DiscreteNodeStore implements AutoCloseable {
     }
 
     public void setSource(int denseIndex, boolean isSource) {
-        setFlag(denseIndex, SOURCE_BIT, isSource);
-    }
-
-    public boolean hasDeferredDelay(int denseIndex) {
-        return (backend.getByte(stateHandle, denseIndex) & DEFERRED_BIT) != 0;
-    }
-
-    public void setDeferredDelay(int denseIndex, boolean deferred) {
-        setFlag(denseIndex, DEFERRED_BIT, deferred);
-    }
-
-    public boolean isLocked(int denseIndex) {
-        return (backend.getByte(stateHandle, denseIndex) & LOCKED_BIT) != 0;
-    }
-
-    public void setLocked(int denseIndex, boolean locked) {
-        setFlag(denseIndex, LOCKED_BIT, locked);
+        byte current = backend.getByte(stateHandle, denseIndex);
+        byte updated = isSource ? (byte) (current | SOURCE_BIT) : (byte) (current & ~SOURCE_BIT);
+        backend.setByte(stateHandle, denseIndex, updated);
     }
 
     /** Resets a slot to all-zero state -- called when a dense index is freed/reused by NetworkTopology. */
     public void clear(int denseIndex) {
         backend.setByte(stateHandle, denseIndex, (byte) 0);
-    }
-
-    private void setFlag(int denseIndex, int bit, boolean value) {
-        byte current = backend.getByte(stateHandle, denseIndex);
-        byte updated = value ? (byte) (current | bit) : (byte) (current & ~bit);
-        backend.setByte(stateHandle, denseIndex, updated);
     }
 
     /** Grows the backing allocation, called by DiscreteGraphImpl when NetworkTopology's dense size outgrows capacity. */

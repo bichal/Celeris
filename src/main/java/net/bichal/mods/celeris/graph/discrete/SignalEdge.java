@@ -1,7 +1,5 @@
 package net.bichal.mods.celeris.graph.discrete;
 
-import net.bichal.mods.celeris.util.math.BranchlessTables;
-
 /**
  * A directed propagation edge: source dense-index -> target dense-index.
  * Not stored as objects in bulk -- this record exists for the solver's
@@ -11,8 +9,8 @@ import net.bichal.mods.celeris.util.math.BranchlessTables;
  */
 public record SignalEdge(int sourceDenseIndex, int targetDenseIndex) {
 
-    /** Standard 15->0 attenuation, one level per hop, floored at 0 -- branchless via BranchlessTables.max. */
+    /** Standard 15->0 attenuation, one level per hop, floored at 0. */
     public static int attenuate(int sourceLevel) {
-        return BranchlessTables.max(sourceLevel - 1, 0);
+        return Math.max(sourceLevel - 1, 0);
     }
 }

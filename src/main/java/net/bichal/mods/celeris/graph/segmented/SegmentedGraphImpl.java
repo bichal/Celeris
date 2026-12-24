@@ -283,11 +283,12 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         LongOpenHashSet walked = new LongOpenHashSet();
         for (int i = 0; i < count; i++) {
             long raw = rawIds[i];
-            if (GraphNodeState.isJunction(connectionBits[i])) {
+            int bits = ConnectionMask.of(connectionBits[i]).bits();
+            if (GraphNodeState.isJunction(bits)) {
                 affected.add(raw);
             } else {
                 walked.add(raw);
-                collectJunctions(raw, connectionBits[i], walked, affected);
+                collectJunctions(raw, bits, walked, affected);
             }
             collectJunctions(raw, previousBits[i], walked, affected);
         }
@@ -330,10 +331,14 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
                     out.add(current);
                     break;
                 }
+                int incoming = BranchlessTables.opposite(travelDir);
+                if (!GraphNodeState.has(currentBits, incoming)) {
+                    break; // its run passes by: this walk does not follow it, so it must not count as walked
+                }
                 if (!walked.add(current)) {
                     break; // an earlier walk already covered the rest of this run, in both directions
                 }
-                int outgoing = GraphNodeState.outgoingOtherThan(currentBits, BranchlessTables.opposite(travelDir));
+                int outgoing = GraphNodeState.outgoingOtherThan(currentBits, incoming);
                 if (outgoing == -1) {
                     break;
                 }

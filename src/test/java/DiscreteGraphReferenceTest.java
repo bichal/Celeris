@@ -9,7 +9,11 @@ import net.bichal.mods.celeris.graph.discrete.PropagationBudget;
 import net.bichal.mods.celeris.pipeline.discrete.EventDrivenPipelineSolverImpl;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -60,6 +64,39 @@ class DiscreteGraphReferenceTest {
         }
 
         assertTrue(pipeline.isIdle(), "Network should settle within a single tick() call");
+    }
+
+    @Test
+    void aSourceReportsItsOwnLevelAndStopsBeingOneWhenCleared() {
+        DiscreteGraphImpl graph = newGraph();
+        NodeId a = NodeId.pack(0, 0, 0);
+        NodeId b = NodeId.pack(1, 0, 0);
+        graph.addNode(a, ConnectionMask.of(1 << EAST), false);
+        graph.addNode(b, ConnectionMask.of(1 << WEST), false);
+        EventDrivenPipelineSolverImpl pipeline = new EventDrivenPipelineSolverImpl(graph.solver(), graph.dirtyQueue());
+        pipeline.tick();
+        Map<NodeId, Integer> heard = new HashMap<>();
+        graph.addListener((id, before, after) -> heard.put(id, after));
+
+        graph.setSourceLevel(a, 15);
+        assertEquals(Map.of(a, 15), heard, "its own level at once");
+        assertTrue(graph.isSource(a));
+        pipeline.tick();
+        assertEquals(Map.of(a, 15, b, 14), heard);
+
+        graph.setSourceLevel(b, 0); // a source at 0 is still a source: its neighbor does not power it
+        pipeline.tick();
+        assertEquals(0, graph.signalLevelAt(b));
+        graph.clearSource(b);
+        assertFalse(graph.isSource(b));
+        pipeline.tick();
+        assertEquals(14, graph.signalLevelAt(b));
+
+        graph.clearSource(a);
+        for (int i = 0; i < 20; i++) {
+            pipeline.tick();
+        }
+        assertEquals(Map.of(a, 0, b, 0), heard, "nothing powers them any more");
     }
 
     @Test

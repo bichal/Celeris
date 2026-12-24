@@ -9,7 +9,8 @@ import java.nio.ByteBuffer;
  * Compact binary form of a {@link TransitPayload}: per direction a count and,
  * per item, 12 bytes ({@code progress}, {@code speed} as floats, {@code handle}
  * as int). The handles are the consumer's own ids; persisting what they stand
- * for is the consumer's job. Use with {@code SegmentStateIO}.
+ * for is the consumer's job. Use with {@code SegmentStateIO}; a solver already
+ * bound to the graph has to {@link TransitSolver#recountItems count the items again}.
  */
 public final class TransitStateCodec implements SegmentStateCodec<TransitPayload> {
 

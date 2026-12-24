@@ -3,7 +3,6 @@ package net.bichal.mods.celeris.graph.discrete;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import net.bichal.mods.celeris.core.dirty.DirtyQueue;
 import net.bichal.mods.celeris.core.topology.NetworkTopology;
-import net.bichal.mods.celeris.util.math.BranchlessTables;
 
 /**
  * Cascading propagation in topological order over the dirty subgraph. Each
@@ -32,9 +31,8 @@ import net.bichal.mods.celeris.util.math.BranchlessTables;
  * "ticks-differed" feedback behavior real redstone loops need without any
  * special-cased cycle detection: a node in a physical loop is evaluated
  * against whichever of its neighbors are currently stronger, and if that
- * changes its own level, {@link #markDownstreamDirtyForNextPass} queues
- * its neighbors -- including ones already processed earlier this pass --
- * for another look next pass.
+ * changes its own level, its neighbors -- including ones already processed
+ * earlier this pass -- are queued for another look next pass.
  *
  * <p><b>Known consequence of the ordering rule, worth stating plainly:</b>
  * because in-degree only counts a STRICTLY stronger discovered neighbor as
@@ -51,7 +49,6 @@ import net.bichal.mods.celeris.util.math.BranchlessTables;
  * looping {@link #propagate()} up to its own per-tick cap rather than
  * assuming one call suffices; see that class's javadoc.
  */
-@SuppressWarnings("JavadocReference")
 public final class TopologicalDAGSolver {
 
     private final NetworkTopology topology;
@@ -163,7 +160,7 @@ public final class TopologicalDAGSolver {
         int n = topology.neighborDenseIndices(denseIndex, nb);
         for (int k = 0; k < n; k++) {
             int candidate = SignalEdge.attenuate(nodes.signalLevel(nb[k]));
-            strongest = BranchlessTables.max(strongest, candidate);
+            strongest = Math.max(strongest, candidate);
         }
         return strongest;
     }

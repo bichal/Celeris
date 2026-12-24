@@ -206,6 +206,40 @@ class SegmentedGraphBulkTest {
     }
 
     @Test
+    void nodesThatPointAtARunWithoutBeingPartOfItDoNotHideIt() {
+        int along = (1 << GraphTestSupport.EAST) | (1 << GraphTestSupport.WEST);
+        SegmentedGraphImpl<String> graph = newGraph();
+        // A run from 0 to 10 with a gap at 5: nothing to fuse yet.
+        long[] ids = new long[10];
+        int[] bits = new int[10];
+        for (int i = 0; i < 10; i++) {
+            int x = i < 5 ? i : i + 1;
+            ids[i] = NodeId.packRaw(x, 0, 0);
+            bits[i] = x == 0 ? 1 << GraphTestSupport.EAST : x == 10 ? 1 << GraphTestSupport.WEST : along;
+        }
+        graph.addNodes(ids, bits, ids.length);
+        assertEquals(0, graph.segments().size());
+
+        // The gap is filled in the same batch as two vertical runs that end above its neighbours, pointing down at them.
+        int upright = (1 << GraphTestSupport.UP) | (1 << GraphTestSupport.DOWN);
+        graph.addNodes(new long[]{NodeId.packRaw(4, 1, 0), NodeId.packRaw(6, 1, 0), NodeId.packRaw(5, 0, 0)},
+                new int[]{upright, upright, along}, 3);
+        assertEquals(1, graph.segments().size());
+        assertEquals(10, graph.segments().iterator().next().length());
+    }
+
+    @Test
+    void bitsThatAreNoDirectionAreIgnored() {
+        SegmentedGraphImpl<String> graph = newGraph();
+        int noDirection = 1 << 9;
+        graph.addNodes(new long[]{NodeId.packRaw(0, 0, 0), NodeId.packRaw(1, 0, 0), NodeId.packRaw(2, 0, 0)},
+                new int[]{1 << GraphTestSupport.EAST | noDirection,
+                        1 << GraphTestSupport.EAST | 1 << GraphTestSupport.WEST | noDirection,
+                        1 << GraphTestSupport.WEST | noDirection}, 3);
+        assertEquals(1, graph.segments().size());
+    }
+
+    @Test
     void trackingGraphsKeepUnchangedSegmentsAcrossABatch() {
         var graph = new SegmentedGraphImpl<String>(new NetworkTopologyImpl(), () -> "", (removed, created) -> {
         });

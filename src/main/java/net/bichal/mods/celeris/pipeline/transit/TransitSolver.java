@@ -93,7 +93,7 @@ public final class TransitSolver implements PipelineSolver {
 
     /**
      * Without a migrator, items on segments the graph removes or reshapes are dropped without a
-     * {@link LostSink} call or an event: pass a {@link TransitMigrator} (also given to the graph) when
+     * {@link TransitMigrator.LostSink} call or an event: pass a {@link TransitMigrator} (also given to the graph) when
      * the network can change while items are in flight.
      */
     public TransitSolver(TransitConfig config, JunctionRouter router, TransitEndpoints endpoints) {
@@ -118,8 +118,25 @@ public final class TransitSolver implements PipelineSolver {
         this.advance = advance;
     }
 
+    /**
+     * The network whose items this solver moves. Those already on it count as travelling, so state restored
+     * into the graph ({@code SegmentStateIO}) is restored before this call, or {@link #recountItems} follows it.
+     */
     public void bind(SegmentedGraph<TransitPayload> graph) {
         this.graph = graph;
+        this.orderedVersion = Long.MIN_VALUE;
+        recountItems();
+    }
+
+    /** Counts the items again after they were put on the graph by something other than this solver, like a {@code TransitStateCodec}. */
+    public void recountItems() {
+        int items = 0;
+        for (int i = 0, n = graph == null ? 0 : graph.segmentCount(); i < n; i++) {
+            TransitPayload payload = graph.segmentByIndex(i).payload();
+            items += payload.forward().size() + payload.backward().size();
+        }
+        liveItems = items;
+        idle.forceWake();
     }
 
     public void setEvents(TransitEvents events) {

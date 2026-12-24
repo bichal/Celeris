@@ -4,9 +4,6 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.bichal.mods.celeris.util.math.BranchlessTables;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * Default NetworkTopology: dense-indexed adjacency over primitive arrays.
  *
@@ -39,8 +36,6 @@ public final class NetworkTopologyImpl implements NetworkTopology {
     private final IntArrayList freeIndices = new IntArrayList();
     private int nextFreshIndex;
 
-    private final List<TopologyListener> listeners = new ArrayList<>(2);
-
     public NetworkTopologyImpl() {
         denseIndexById.defaultReturnValue(-1);
     }
@@ -57,7 +52,6 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         idByDenseIndex[idx] = id.raw();
         connectionMaskByDenseIndex[idx] = connections.bits();
         liveByDenseIndex[idx] = true;
-        fireMutation(id, null, connections);
     }
 
     @Override
@@ -66,13 +60,11 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         if (idx < 0) {
             return;
         }
-        ConnectionMask before = ConnectionMask.of(connectionMaskByDenseIndex[idx]);
         denseIndexById.remove(id.raw());
         connectionMaskByDenseIndex[idx] = 0;
         idByDenseIndex[idx] = 0L;
         liveByDenseIndex[idx] = false;
         freeIndices.add(idx);
-        fireMutation(id, before, null);
     }
 
     @Override
@@ -82,9 +74,7 @@ public final class NetworkTopologyImpl implements NetworkTopology {
             addNode(id, connections);
             return;
         }
-        ConnectionMask before = ConnectionMask.of(connectionMaskByDenseIndex[idx]);
         connectionMaskByDenseIndex[idx] = connections.bits();
-        fireMutation(id, before, connections);
     }
 
     @Override
@@ -161,17 +151,6 @@ public final class NetworkTopologyImpl implements NetworkTopology {
     @Override
     public int denseCapacity() {
         return nextFreshIndex;
-    }
-
-    @Override
-    public void addTopologyListener(TopologyListener listener) {
-        listeners.add(listener);
-    }
-
-    private void fireMutation(NodeId id, ConnectionMask before, ConnectionMask after) {
-        for (TopologyListener listener : listeners) {
-            listener.onMutated(id, before, after);
-        }
     }
 
     private int allocateIndex() {

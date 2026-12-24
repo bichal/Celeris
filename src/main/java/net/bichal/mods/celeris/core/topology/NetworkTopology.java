@@ -69,12 +69,4 @@ public interface NetworkTopology {
     default int denseCapacity() {
         return nodeCount();
     }
-
-    /**
-     * Registers a listener notified on any topology mutation (add/remove/
-     * update), BEFORE fusion or discrete-evaluation logic runs. Both
-     * SegmentedGraphImpl and DiscreteGraphImpl attach here instead of each
-     * re-detecting "what changed" independently.
-     */
-    void addTopologyListener(TopologyListener listener);
 }

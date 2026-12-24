@@ -22,6 +22,7 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("unused")
@@ -119,6 +120,30 @@ class SegmentStatePersistenceTest {
             for (GraphSegment<TransitPayload> b : rebuilt.segments())
                 if (a.nodeA().equals(b.nodeB()) && a.nodeB().equals(b.nodeA())) flipped = true;
         assertTrue(flipped);
+    }
+
+    @Test
+    void restoredItemsKeepTravelling() {
+        ByteBuffer saved = save(populated());
+        for (boolean boundFirst : new boolean[]{false, true}) {
+            var rebuilt = tNetwork(false, true);
+            TransitSolver solver = new TransitSolver(new TransitConfig(0.25f, 0.3f), new RoundRobinRouter(), TransitEndpoints.NONE);
+            if (boundFirst) {
+                solver.bind(rebuilt);
+            }
+            SegmentStateIO.read(rebuilt, codec, saved.duplicate(), null);
+            if (boundFirst) {
+                solver.recountItems();
+            } else {
+                solver.bind(rebuilt);
+            }
+            int items = worldItems(rebuilt).size();
+            assertEquals(items, solver.liveItems());
+            TreeSet<String> before = worldItems(rebuilt);
+            solver.tick();
+            assertNotEquals(before, worldItems(rebuilt));
+            assertEquals(items, solver.liveItems());
+        }
     }
 
     @Test

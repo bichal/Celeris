@@ -93,17 +93,37 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
         markCurrentNeighborsDirty(idx);
     }
 
-    @SuppressWarnings("MathClampMigration")
     @Override
     public void setSourceLevel(NodeId id, int level) {
         int idx = topology.denseIndexOf(id);
         if (idx < 0) {
             return;
         }
+        int oldLevel = nodes.signalLevel(idx);
+        int newLevel = Math.clamp(level, 0, 15);
         nodes.setSource(idx, true);
-        nodes.setSignalLevel(idx, Math.max(0, Math.min(15, level)));
+        nodes.setSignalLevel(idx, newLevel);
         dirtyQueue.markDirty(idx);
         markCurrentNeighborsDirty(idx);
+        if (newLevel != oldLevel) {
+            onChanged(idx, oldLevel, newLevel); // the solver leaves the level of a source alone, so it reports no change
+        }
+    }
+
+    @Override
+    public void clearSource(NodeId id) {
+        int idx = topology.denseIndexOf(id);
+        if (idx < 0 || !nodes.isSource(idx)) {
+            return;
+        }
+        nodes.setSource(idx, false);
+        dirtyQueue.markDirty(idx);
+    }
+
+    @Override
+    public boolean isSource(NodeId id) {
+        int idx = topology.denseIndexOf(id);
+        return idx >= 0 && nodes.isSource(idx);
     }
 
     @Override

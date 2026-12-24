@@ -11,7 +11,7 @@ import java.util.function.Predicate;
  * Saves and restores the payload state of a whole {@link SegmentedGraph}
  * through a {@link SegmentStateCodec}, keyed by position.
  *
- * <p>Layout: {@code magic, version, count} then per segment
+ * <p>Layout: {@code magic, version, payloadVersion, count} then per segment
  * {@code startRaw, secondRaw, endRaw (longs), positionCount (int), payloadLength (int), payload}.
  * A saved segment is found again by where it starts, the block after that and
  * where it ends, so it matches whatever id the rebuilt graph gave it and
@@ -40,7 +40,7 @@ public final class SegmentStateIO {
     private SegmentStateIO() {
     }
 
-    /** Callback for records that found no segment of the same shape. {@code payload} is a read-only copy of the record's bytes. */
+    /** Callback for records that found no segment of the same shape. {@code payload} is a read-only view of the bytes being read: copy it to keep it. */
     @FunctionalInterface
     public interface Unmatched {
         void unmatched(long startRaw, long secondRaw, long endRaw, int positionCount, ByteBuffer payload);
@@ -103,7 +103,10 @@ public final class SegmentStateIO {
         return chosen.size();
     }
 
-    /** Restores state written by {@link #write} into the matching segments of {@code graph}. */
+    /**
+     * Restores state written by {@link #write} into the matching segments of {@code graph}. A solver that is already
+     * bound to it does not see this: a {@code TransitSolver} has to count its items again.
+     */
     public static <T> Result read(SegmentedGraph<T> graph, SegmentStateCodec<T> codec, ByteBuffer in, Unmatched unmatched) {
         int container = StateFormat.readHeader(in, MAGIC, CONTAINER_VERSION);
         if (container < 0 || in.remaining() < 8) {

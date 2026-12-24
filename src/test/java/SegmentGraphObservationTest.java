@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 @SuppressWarnings("unused")
 class SegmentGraphObservationTest {
@@ -130,6 +132,30 @@ class SegmentGraphObservationTest {
         List<GraphSegment<String>> byIndex = new ArrayList<>();
         for (int i = 0; i < graph.segmentCount(); i++) byIndex.add(graph.segmentByIndex(i));
         assertEquals(new ArrayList<>(graph.segments()), byIndex);
+    }
+
+    @Test
+    void theBatchHasOneEntryPerSegment() {
+        SegmentedGraphImpl<float[]> graph = new SegmentedGraphImpl<>(new NetworkTopologyImpl(), () -> new float[2]);
+        graph.addNode(GraphTestSupport.pos(0, 0, 0), GraphTestSupport.dirs(E));
+        graph.addNode(GraphTestSupport.pos(1, 0, 0), GraphTestSupport.dirs(W));
+        for (int entries : new int[]{0, 2}) {
+            SIMDPipelineSolverImpl<float[]> solver = new SIMDPipelineSolverImpl<>();
+            solver.bind(graph, new SegmentTickBatch.Extractor<>() {
+                @Override
+                public void gather(GraphSegment<float[]> segment, SegmentTickBatch batch) {
+                    for (int i = 0; i < entries; i++) {
+                        batch.add(0f, 0f);
+                    }
+                }
+
+                @Override
+                public void scatter(GraphSegment<float[]> segment, int index, SegmentTickBatch batch) {
+                    fail("the entries belong to no segment in particular");
+                }
+            });
+            assertThrows(IllegalStateException.class, solver::tick);
+        }
     }
 
     @Test

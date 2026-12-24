@@ -4,6 +4,8 @@ import net.bichal.mods.celeris.api.simd.VectorOperations;
 import net.bichal.mods.celeris.graph.segmented.GraphSegment;
 import net.bichal.mods.celeris.graph.segmented.SegmentedGraph;
 
+import java.util.Arrays;
+
 /**
  * Default {@link SIMDPipelineSolver}: on each {@link #tick()}, gathers
  * every currently-bound segment's scalar state into a {@link
@@ -28,7 +30,8 @@ public final class SIMDPipelineSolverImpl<T> implements SIMDPipelineSolver<T> {
     private static final float DEFAULT_CAPACITY = 1.0f;
 
     private final SegmentTickBatch batch = new SegmentTickBatch();
-    private float[] capacityScratch = new float[64];
+    /** {@link #DEFAULT_CAPACITY} in every place: what the levels are compared with. */
+    private float[] capacities = new float[0];
 
     private SegmentedGraph<T> graph;
     private SegmentTickBatch.Extractor<T> extractor;
@@ -52,7 +55,7 @@ public final class SIMDPipelineSolverImpl<T> implements SIMDPipelineSolver<T> {
             return;
         }
         if (active.length < segmentCount) {
-            active = java.util.Arrays.copyOf(active, Integer.highestOneBit(segmentCount - 1) << 1);
+            active = Arrays.copyOf(active, Integer.highestOneBit(segmentCount - 1) << 1);
         }
 
         batch.reset();
@@ -60,16 +63,22 @@ public final class SIMDPipelineSolverImpl<T> implements SIMDPipelineSolver<T> {
             GraphSegment<T> segment = graph.segmentByIndex(i);
             active[i] = segment;
             extractor.gather(segment, batch);
+            if (batch.size() != i + 1) {
+                throw new IllegalStateException("gather() must add exactly one entry per segment, not " + (batch.size() - i));
+            }
         }
 
-        int count = batch.size();
+        int count = segmentCount;
         float[] flowRates = batch.flowRates();
         float[] bufferLevels = batch.bufferLevels();
         boolean[] overflowMask = batch.overflowMask();
 
         VectorOperations.addInPlace(bufferLevels, flowRates, count);
 
-        float[] capacities = capacityFor(count);
+        if (capacities.length < count) {
+            capacities = new float[bufferLevels.length];
+            Arrays.fill(capacities, DEFAULT_CAPACITY);
+        }
         VectorOperations.greaterThanMask(bufferLevels, capacities, overflowMask, count);
 
         for (int i = 0; i < count; i++) {
@@ -86,15 +95,5 @@ public final class SIMDPipelineSolverImpl<T> implements SIMDPipelineSolver<T> {
     @Override
     public String name() {
         return "SIMD continuous";
-    }
-
-    private float[] capacityFor(int count) {
-        if (capacityScratch.length >= count) {
-            java.util.Arrays.fill(capacityScratch, 0, count, DEFAULT_CAPACITY);
-            return capacityScratch;
-        }
-        capacityScratch = new float[Integer.highestOneBit(count - 1) << 1];
-        java.util.Arrays.fill(capacityScratch, 0, count, DEFAULT_CAPACITY);
-        return capacityScratch;
     }
 }

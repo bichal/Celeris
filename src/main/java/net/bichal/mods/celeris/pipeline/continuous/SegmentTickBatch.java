@@ -67,7 +67,7 @@ public final class SegmentTickBatch {
     /** Extracts a segment's payload-specific scalar state into this batch, and writes any tick result back. */
     public interface Extractor<T> {
 
-        /** Appends this segment's current (flowRate, bufferLevel) to {@code batch} via {@link #add}. */
+        /** Appends this segment's current (flowRate, bufferLevel) to {@code batch} with exactly one {@link #add}. */
         void gather(GraphSegment<T> segment, SegmentTickBatch batch);
 
         /** Applies the post-tick buffer level at {@code index} back onto the segment's payload. */
