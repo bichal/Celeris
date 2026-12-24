@@ -1,0 +1,78 @@
+package net.bichal.mods.celeris.util;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+class AtomicFilesTest {
+
+    @TempDir
+    Path directory;
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private List<Path> files() throws IOException {
+        try (var all = Files.walk(directory)) {
+            return all.filter(Files::isRegularFile).toList();
+        }
+    }
+
+    @Test
+    void createsTheFileAndItsDirectoryAndReplacesIt() throws IOException {
+        Path file = directory.resolve("a/b/settings.txt");
+        AtomicFiles.write(file, bytes("a long first version"));
+        AtomicFiles.write(file, bytes("second"));
+        assertArrayEquals(bytes("second"), Files.readAllBytes(file));
+        assertEquals(List.of(file), files());
+    }
+
+    @Test
+    void takesContentInPieces() throws IOException {
+        Path file = directory.resolve("pieces");
+        AtomicFiles.write(file, channel -> {
+            channel.write(ByteBuffer.wrap(bytes("one, ")));
+            channel.write(ByteBuffer.wrap(bytes("two")));
+        });
+        assertArrayEquals(bytes("one, two"), Files.readAllBytes(file));
+    }
+
+    @Test
+    void aFailureKeepsWhatWasThereAndLeavesNothingBehind() throws IOException {
+        Path file = directory.resolve("kept");
+        AtomicFiles.write(file, bytes("old"));
+        assertThrows(IOException.class, () -> AtomicFiles.write(file, channel -> {
+            channel.write(ByteBuffer.wrap(bytes("ne")));
+            throw new IOException("no space left");
+        }));
+        assertArrayEquals(bytes("old"), Files.readAllBytes(file));
+        assertEquals(List.of(file), files());
+    }
+
+    @Test
+    void aLinkStaysOne() throws IOException {
+        Path file = directory.resolve("real"), link = directory.resolve("link");
+        AtomicFiles.write(file, bytes("old"));
+        try {
+            Files.createSymbolicLink(link, file);
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "no links here, as on Windows without the right to make them");
+        }
+        AtomicFiles.write(link, bytes("new"));
+        assertTrue(Files.isSymbolicLink(link));
+        assertArrayEquals(bytes("new"), Files.readAllBytes(file));
+    }
+}

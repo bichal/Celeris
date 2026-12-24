@@ -1,10 +1,13 @@
 package net.bichal.mods.celeris.util;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -18,8 +21,24 @@ public final class AtomicFiles {
     private AtomicFiles() {
     }
 
+    /** What puts the content in the new file. */
+    @FunctionalInterface
+    public interface Content {
+        void writeTo(FileChannel file) throws IOException;
+    }
+
     /** Creates or replaces {@code target}, or the file it links to, and its directory if there is none. Any thread. */
     public static void write(Path target, byte[] content) throws IOException {
+        write(target, file -> {
+            ByteBuffer left = ByteBuffer.wrap(content);
+            while (left.hasRemaining()) {
+                file.write(left);
+            }
+        });
+    }
+
+    /** {@link #write(Path, byte[])} for content that is not in one array. */
+    public static void write(Path target, Content content) throws IOException {
         Path file = target.toAbsolutePath();
         if (Files.isSymbolicLink(file) && Files.exists(file)) {
             file = file.toRealPath(); // the link stays one: settings may be shared through it
@@ -29,7 +48,10 @@ public final class AtomicFiles {
         Path tmp = file.resolveSibling(file.getFileName() + "." + ProcessHandle.current().pid()
                 + "-" + WRITES.incrementAndGet() + ".tmp");
         try {
-            Files.write(tmp, content);
+            // One of the same name may be there, from a process with this number that was killed.
+            try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                content.writeTo(out);
+            }
             try {
                 Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {

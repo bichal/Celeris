@@ -14,6 +14,7 @@ Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something l
 - Android is recognised, and gets the Java paths at once: a library built for desktop Linux does not load there.
 - `TransitSolver.recountItems()`: for a solver that is already bound when the state of its network is restored.
 - `DiscreteGraph.clearSource` and `isSource`: a source can become an ordinary node again.
+- `AtomicFiles.write(Path, Content)`: writes a file in pieces, for content that is not in one array.
 
 ### Changed
 
