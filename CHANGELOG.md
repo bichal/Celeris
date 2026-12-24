@@ -15,6 +15,8 @@ Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something l
 - `TransitSolver.recountItems()`: for a solver that is already bound when the state of its network is restored.
 - `DiscreteGraph.clearSource` and `isSource`: a source can become an ordinary node again.
 - `AtomicFiles.write(Path, Content)`: writes a file in pieces, for content that is not in one array.
+- The Maven repository says the size and SHA-256 of the file for each system (classifier `files`), for the mods that offer to
+  download Celeris.
 
 ### Changed
 
