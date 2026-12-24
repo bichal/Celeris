@@ -75,6 +75,9 @@ public final class CelerisConfigScreen extends Screen {
     @Override
     public void onClose() {
         this.save.settings(this.level, this.fastGameCompression);
+        //? if >=26.4 {
+        /^Minecraft.getInstance().gui.setScreen(this.parent);
+        ^///?} else {
         try {
             Minecraft.getInstance().setScreen(this.parent);
         } catch (NoSuchMethodError moved) { // from 26.2 on
@@ -84,6 +87,7 @@ public final class CelerisConfigScreen extends Screen {
                 throw new IllegalStateException("this version of Minecraft shows screens in another way", e);
             }
         }
+        //?}
     }
 
     private Component fastGameCompressionLabel() {

@@ -4,7 +4,7 @@ Celeris is a helper library for NeoForge and Fabric mods. It makes heavy work fa
 
 On its own, Celeris adds nothing you can see in the game. Other mods use it. You install it when a mod asks for it.
 
-- Minecraft: 1.20 to 26.3
+- Minecraft: 1.20 to 26.4.1
 - Mod loaders: NeoForge, or Fabric with Fabric API. On 1.20 and 1.20.1, Forge as well
 - Runs on: the client and the server
 - Java: 17 up to Minecraft 1.20.4, 21 up to 1.21.11, 25 for 26.x

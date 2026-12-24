@@ -94,6 +94,7 @@ mod_menu = true
 #   1.21.10 -> 1.21.7 .. 1.21.10 (also runs on 1.21.5 and 1.21.6: see its block)
 #   1.21.11 -> 1.21.11           (ResourceLocation renamed to Identifier)
 #   26.1    -> 26.1 .. 26.3      (Java 25 build: final FFM API, native zstd)
+#   26.4    -> 26.4 .. 26.4.1    (screens are opened in another way)
 # game_versions is what CI publishes to Modrinth/CurseForge and how the release
 # name is built (e.g. 0.1.0-1.21.(0-6)); minecraft_version_range must cover
 # them all.
@@ -108,6 +109,7 @@ timeout_minutes = 10
 
 [stonecutter]
 profile = "bichal_1_20"
+extra_versions = ["26.4"]
 vcs_version = "1.21.1"
 branches = ["example"]
 # Every version is built for NeoForge ("1.21.1") and Fabric ("1.21.1-fabric");
@@ -149,3 +151,8 @@ game_versions = ["1.21.11"]
 minecraft_version_range = "[26.1,26.4)"
 neo_version_range = "[26.1,26.4)"
 game_versions = ["26.1", "26.1.1", "26.1.2", "26.2", "26.3"]
+
+["26.4"]
+minecraft_version_range = "[26.4,26.5)"
+neo_version_range = "[26.4,26.5)"
+game_versions = ["26.4", "26.4.1"]
