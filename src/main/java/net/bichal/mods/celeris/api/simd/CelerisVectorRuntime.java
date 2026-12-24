@@ -31,7 +31,6 @@ import org.slf4j.LoggerFactory;
  *       logging the concrete cause once.</li>
  * </ol>
  */
-@SuppressWarnings("JavadocReference")
 final class CelerisVectorRuntime {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Celeris/Runtime");

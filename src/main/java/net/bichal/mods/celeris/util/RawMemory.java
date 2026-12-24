@@ -15,9 +15,6 @@ public final class RawMemory {
     public static final Unsafe UNSAFE = load();
     public static final long BYTE_ARRAY_BASE = Unsafe.ARRAY_BYTE_BASE_OFFSET;
 
-    /** malloc already guarantees this much alignment on every supported platform. */
-    private static final long NATURAL_ALIGNMENT = 16;
-
     /** The block as allocated, which is what {@link #free} takes. */
     public final long raw;
     /** The aligned address inside it. */
@@ -50,8 +47,8 @@ public final class RawMemory {
         if (size < 0 || alignment <= 0 || Long.bitCount(alignment) != 1 || size > Long.MAX_VALUE - alignment) {
             throw new IllegalArgumentException("Invalid allocation: size=" + size + ", alignment=" + alignment);
         }
-        // Over-allocate only when malloc's natural alignment is not enough.
-        long padding = alignment > NATURAL_ALIGNMENT ? alignment - 1 : 0;
+        // Always: how far malloc aligns depends on the platform and, for blocks of a few bytes, on their size.
+        long padding = alignment - 1;
         long raw = UNSAFE.allocateMemory(Math.max(1, size + padding));
         long address = (raw + padding) & -alignment;
         UNSAFE.setMemory(address, size, (byte) 0);

@@ -2,8 +2,9 @@ package net.bichal.mods.celeris.physics;
 
 /**
  * Creates batches and terrain for the engine selected at startup.
- * Implemented in the {@code ffm} source set and reached only reflectively
- * through {@link CelerisPhysics}.
+ * {@link CelerisPhysics} chooses it: {@link HeapPhysicsFactory} for the Java
+ * kernel, or one of the two bindings of the native one, which it reaches by
+ * reflection.
  */
 public interface PhysicsFactory {
 

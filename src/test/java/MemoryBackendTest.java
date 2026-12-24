@@ -25,6 +25,7 @@ class MemoryBackendTest {
                 onEach("everyPowerOfTwoIsAnAlignment", this::everyPowerOfTwoIsAnAlignment),
                 onEach("sizesThatOverflowAreRefused", this::sizesThatOverflowAreRefused),
                 onEach("accessesOutsideAnAllocationAreRefused", this::accessesOutsideAnAllocationAreRefused),
+                onEach("aFillThatDoesNotFitWritesNothing", this::aFillThatDoesNotFitWritesNothing),
                 onEach("aClosedBackendRefusesEverything", this::aClosedBackendRefusesEverything),
                 onEach("threadsAllocateAndFreeAtOnce", this::threadsAllocateAndFreeAtOnce)
         ).flatMap(tests -> tests);
@@ -106,6 +107,21 @@ class MemoryBackendTest {
             assertThrows(IndexOutOfBoundsException.class, () -> backend.getLong(handle, 9));
             assertThrows(IndexOutOfBoundsException.class, () -> backend.setByte(handle, -1, (byte) 0));
             assertThrows(IndexOutOfBoundsException.class, () -> backend.copyFromHeap(handle, 8, new byte[16], 0, 9));
+        }
+    }
+
+    private void aFillThatDoesNotFitWritesNothing(MemoryBackend backend) {
+        try (backend) {
+            long handle = backend.allocate(32, 8);
+            assertThrows(IndexOutOfBoundsException.class, () -> backend.fill(handle, 0, 33, (byte) 7));
+            assertThrows(IndexOutOfBoundsException.class, () -> backend.fill(handle, 16, -8, (byte) 7));
+            for (int i = 0; i < 32; i++) {
+                assertEquals(0, backend.getByte(handle, i));
+            }
+            backend.fill(handle, 3, 29, (byte) 7);
+            for (int i = 0; i < 32; i++) {
+                assertEquals(i < 3 ? 0 : 7, backend.getByte(handle, i));
+            }
         }
     }
 

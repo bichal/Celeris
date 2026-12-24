@@ -111,13 +111,18 @@ class PhysicsParityTest {
     void nativeMatchesReferenceOnEveryIsa() {
         PhysicsFactory nat = nativeOrSkip();
         PhysicsFactory ref = PhysicsTestAccess.javaFactory();
-        for (String isa : PhysicsTestAccess.nativeIsas(nat)) {
-            assertEquals(isa, PhysicsTestAccess.forceNativeIsa(nat, isa));
-            for (PhysicsMode mode : PhysicsMode.values()) {
-                for (int rules : RULES) {
-                    assertSameRun(ref, nat, mode, rules, "native-" + isa);
+        String initial = PhysicsTestAccess.forceNativeIsa(nat, "");
+        try {
+            for (String isa : PhysicsTestAccess.nativeIsas(nat)) {
+                assertEquals(isa, PhysicsTestAccess.forceNativeIsa(nat, isa));
+                for (PhysicsMode mode : PhysicsMode.values()) {
+                    for (int rules : RULES) {
+                        assertSameRun(ref, nat, mode, rules, "native-" + isa);
+                    }
                 }
             }
+        } finally {
+            PhysicsTestAccess.forceNativeIsa(nat, initial);
         }
     }
 

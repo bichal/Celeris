@@ -172,6 +172,14 @@ void broadphase() {
     CHECK(got == brute, "broadphase found %d pairs, brute force %lld", got, (long long) brute);
     std::printf("broadphase: %d pairs (brute force agrees)\n", got);
 
+    // Capacities whose bucket count does not fit are refused before anything is read or written.
+    CHECK(cp_bucket_count(CP_MAX_CAPACITY) == 1 << 30, "buckets of the largest capacity");
+    for (int32_t cap : {CP_MAX_CAPACITY + CP_LANE_PAD, 1 << 30, INT32_MAX, 0, INT32_MIN}) {
+        CHECK(cp_bucket_count(cap) == -1, "bucket count of %d", cap);
+        CHECK(cp_broadphase(s.base, cap, n, buckets.data(), (int32_t) buckets.size(), m, pairs.data(), 200000, 0) == -1,
+              "broadphase with capacity %d", cap);
+    }
+
     // Every ISA's broadphase: the same pairs in the same order as the generic one.
     const int32_t active = cp_active_isa();
     for (int isa : {CP_ISA_AVX2, CP_ISA_AVX512, CP_ISA_NEON}) {

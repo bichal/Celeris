@@ -9,7 +9,8 @@
 #   cmake -S native -B build-native/linux-x86_64 -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-native/linux-x86_64
 #
-# Gradle drives this through the `buildPhysicsNative` task (see build.gradle.kts).
+# Gradle drives this through the `buildNativeCelerisPhysics` task ([natives.celeris_physics] in
+# mod.stonecutter.properties.toml).
 cmake_minimum_required(VERSION 3.16)
 project(celeris_physics LANGUAGES CXX)
 

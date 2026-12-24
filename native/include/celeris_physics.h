@@ -164,12 +164,16 @@ CP_EXPORT int32_t cp_step(void* bodies, int32_t capacity, const cp_terrain* terr
  * block has ~n^2/2). Deterministic either way: the same pairs, in the same
  * order, as the Java reference (the first pair_capacity of the full list).
  * Returns -1, touching nothing, when `bodies` is null or not
- * 64-byte aligned, capacity is not a positive multiple of CP_LANE_PAD, count is
+ * 64-byte aligned, capacity is not a positive multiple of CP_LANE_PAD up to CP_MAX_CAPACITY, count is
  * negative or above capacity, `buckets` is null or shorter than required,
  * pair_capacity is negative, or `pairs` is null while pair_capacity > 0.
  */
 #define CP_BROADPHASE_STOP_AT_CAPACITY 1
 
+/* The most bodies a batch can have: with more, the byte offsets and the bucket count no longer fit 32 bits. */
+#define CP_MAX_CAPACITY (1 << 29)
+
+/* The number of buckets for `capacity` bodies, or -1 when it is not between 1 and CP_MAX_CAPACITY. */
 CP_EXPORT int32_t cp_bucket_count(int32_t capacity);
 CP_EXPORT int32_t cp_broadphase(void* bodies, int32_t capacity, int32_t count, int32_t* buckets, int32_t buckets_len,
                                 double margin, int32_t* pairs, int32_t pair_capacity, int32_t flags);

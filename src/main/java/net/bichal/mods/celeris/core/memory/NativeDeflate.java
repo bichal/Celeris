@@ -60,11 +60,14 @@ public final class NativeDeflate {
         return Math.addExact(size, 5 * (size / 5_000 + 1) + 16);
     }
 
-    /** @return bytes written, or 0 when the result does not fit */
+    /**
+     * @param level {@link #MIN_LEVEL} to {@link #MAX_LEVEL}
+     * @return bytes written, or 0 when the result does not fit
+     */
     public static int compress(byte[] src, int srcOffset, int srcSize, byte[] dst, int dstOffset, int dstCapacity, int level) {
         Objects.checkFromIndexSize(srcOffset, srcSize, src.length);
         Objects.checkFromIndexSize(dstOffset, dstCapacity, dst.length);
-        NativeContextPool pool = COMPRESSORS[level];
+        NativeContextPool pool = compressors(level);
         long compressor = pool.acquire();
         try {
             return DeflateJniBinding.nativeCompressArray(compressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity);
@@ -76,17 +79,25 @@ public final class NativeDeflate {
     /**
      * Between native addresses the caller answers for.
      *
+     * @param level {@link #MIN_LEVEL} to {@link #MAX_LEVEL}
      * @return bytes written, or 0 when the result does not fit
      */
     public static int compress(long src, int srcSize, long dst, int dstCapacity, int level) {
         checkSizes(srcSize, dstCapacity);
-        NativeContextPool pool = COMPRESSORS[level];
+        NativeContextPool pool = compressors(level);
         long compressor = pool.acquire();
         try {
             return (int) DeflateJniBinding.nativeCompress(compressor, src, srcSize, dst, dstCapacity);
         } finally {
             pool.release(compressor);
         }
+    }
+
+    private static NativeContextPool compressors(int level) {
+        if (level < MIN_LEVEL || level > MAX_LEVEL) {
+            throw new IllegalArgumentException("deflate level " + level + ", not " + MIN_LEVEL + " to " + MAX_LEVEL);
+        }
+        return COMPRESSORS[level];
     }
 
     /** What {@link #decompress} returns for malformed or truncated input. */
@@ -145,7 +156,7 @@ public final class NativeDeflate {
                 sample[i] = (byte) (i * 7 % 61);
             }
             byte[] packed = new byte[bound(sample.length)];
-            int size = compress(sample, 0, sample.length, packed, 0, packed.length, 1);
+            int size = compress(sample, 0, sample.length, packed, 0, packed.length, MIN_LEVEL);
             byte[] back = new byte[sample.length];
             Inflater inflater = new Inflater();
             try {
@@ -166,6 +177,8 @@ public final class NativeDeflate {
         } catch (Throwable t) {
             // No library for this platform, an older one without these entry points, or a broken one.
             LOGGER.info("Celeris deflate: the JDK's (no native one: {})", LoadFailures.cause(t).toString());
+            COMPRESSORS[MIN_LEVEL].clear();
+            DECOMPRESSORS.clear();
             return false;
         }
     }

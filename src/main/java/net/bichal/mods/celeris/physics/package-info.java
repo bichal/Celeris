@@ -9,10 +9,11 @@
  *   <li>{@link net.bichal.mods.celeris.physics.TerrainView}: paged voxel
  *       snapshot; only air and full cubes are simulated, everything else
  *       defers the body to vanilla for that tick.</li>
- *   <li>Engines, no JVM flags required: the native C++ kernel on one
- *       64-byte-aligned {@code Arena.ofShared()} slab when FFM is available,
- *       otherwise the pure-Java reference kernel on Java arrays. Both give the
- *       same results.</li>
+ *   <li>Engines, no JVM flags required: the pure-Java reference kernel on
+ *       Java arrays, or, for a mod that
+ *       {@linkplain net.bichal.mods.celeris.physics.CelerisPhysics#allowNative asks for it},
+ *       the native C++ kernel on one 64-byte-aligned off-heap slab. Both give
+ *       the same results.</li>
  *   <li>{@link net.bichal.mods.celeris.physics.EntityBodyBridge}: dirty-bit
  *       sync between entities and bodies, no per-tick allocation.</li>
  * </ul>

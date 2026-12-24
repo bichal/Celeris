@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Native libdeflate against the JDK's zlib: each reads what the other writes, and both refuse the same input. */
 class NativeDeflateTest {
@@ -24,7 +23,15 @@ class NativeDeflateTest {
 
     @BeforeAll
     static void needsTheLibrary() {
-        assumeTrue(NativeDeflate.available(), "no native library for this platform");
+        RequireNative.assumeOrFail(NativeDeflate.available(), "no native library for this platform");
+    }
+
+    @Test
+    void levelsItDoesNotHaveAreRefused() {
+        byte[] data = new byte[2048];
+        for (int level : new int[]{-1, NativeDeflate.MIN_LEVEL - 1, NativeDeflate.MAX_LEVEL + 1}) {
+            assertThrows(IllegalArgumentException.class, () -> NativeDeflate.compress(data, 0, 1024, data, 1024, 1024, level));
+        }
     }
 
     @Test

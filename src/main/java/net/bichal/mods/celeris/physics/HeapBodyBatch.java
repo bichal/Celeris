@@ -3,9 +3,8 @@ package net.bichal.mods.celeris.physics;
 import static net.bichal.mods.celeris.physics.BodyLayout.*;
 
 /**
- * {@link BodyBatch} on plain Java arrays: the engine used when the JVM has no
- * FFM (Minecraft 1.21.x without {@code --enable-preview}) or the native
- * library is missing. Same Structure-of-Arrays layout as the off-heap slab
+ * {@link BodyBatch} on plain Java arrays: the default engine, and the one used
+ * when a mod asked for the native kernel and its library cannot load. Same Structure-of-Arrays layout as the off-heap slab
  * -- one array per column, all allocated here, nothing allocated per tick --
  * and the same chunked parallel step on {@link ChunkWorkers}, run by
  * {@link JavaPhysicsKernel}, the reference implementation the native kernel

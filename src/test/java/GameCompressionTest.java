@@ -33,7 +33,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** What {@code fastGameCompression} puts in place of the game's own compression, against the game's own. */
 class GameCompressionTest {
@@ -44,7 +43,7 @@ class GameCompressionTest {
 
     @BeforeAll
     static void needsTheLibrary() {
-        assumeTrue(NativeDeflate.available(), "no native library for this platform");
+        RequireNative.assumeOrFail(NativeDeflate.available(), "no native library for this platform");
     }
 
     @Test

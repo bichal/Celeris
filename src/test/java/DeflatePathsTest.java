@@ -13,8 +13,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The deflate codec's two data paths: zlib working on the backend's memory
- * through ByteBuffer views (heap backend here, FFM in game) and through
- * per-thread scratch arrays (Unsafe), plus its strictness on bad input.
+ * through ByteBuffer views (the direct-buffer backend) and through per-thread
+ * scratch arrays (Unsafe; FFM too, see {@code DeflateOnFfmTest}), plus its
+ * strictness on bad input.
  * The output is a standard zlib stream either way.
  */
 @SuppressWarnings("unused")

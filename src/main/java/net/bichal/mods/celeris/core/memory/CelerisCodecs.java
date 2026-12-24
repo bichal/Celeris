@@ -30,7 +30,6 @@ import java.util.Arrays;
  * {@code CelerisFeatures#isNativeCompressionActive()} instead, which is the
  * supported public entry point for this same information.
  */
-@SuppressWarnings("JavadocReference")
 public final class CelerisCodecs {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Celeris/Runtime");
@@ -116,8 +115,9 @@ public final class CelerisCodecs {
 
     private static CompressionCodec tryBinding(String label, BindingLoader loader, MemoryBackend backend,
                                                LoadFailures failures) {
+        ZstdCompressionCodec candidate = null;
         try {
-            ZstdCompressionCodec candidate = new ZstdCompressionCodec(loader.load());
+            candidate = new ZstdCompressionCodec(loader.load());
             selfTest(candidate, backend);
             LOGGER.info("Celeris compression codec: zstd {} (native, {})", candidate.nativeVersion(), candidate.bindingName());
             return candidate;
@@ -125,6 +125,9 @@ public final class CelerisCodecs {
             // Missing library, missing symbol, wrong ABI, or a JVM without FFM:
             // each surfaces as a different Throwable, so none is singled out.
             failures.add(label, t);
+            if (candidate != null) {
+                candidate.releaseIdleContexts();
+            }
             return null;
         }
     }

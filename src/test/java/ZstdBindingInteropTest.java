@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The FFM and JNI bindings drive the same libzstd, so each must read what the
@@ -21,7 +20,7 @@ class ZstdBindingInteropTest {
 
     @Test
     void ffmAndJniReadEachOther() {
-        assumeTrue(ZstdJniTestAccess.isAvailable(), "no bundled libzstd for this platform");
+        RequireNative.assumeOrFail(ZstdJniTestAccess.isAvailable(), "no bundled libzstd for this platform");
         CompressionCodec ffm = ZstdCompressionCodecTestAccess.create();
         CompressionCodec jni = ZstdJniTestAccess.create();
         try (MemoryBackend backend = new FfmMemoryBackend()) {

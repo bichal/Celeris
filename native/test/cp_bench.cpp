@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
     const char* isa_name = argv[count ? 3 : 2];
     const int isa = parse_isa(isa_name);
     const int unit = std::atoi(argv[count ? 4 : 3]), ticks = std::atoi(argv[count ? 5 : 4]);
-    if (unit < CP_LANE_PAD || unit % CP_LANE_PAD != 0 || ticks < 0) return usage();
+    if (unit < CP_LANE_PAD || unit % CP_LANE_PAD != 0 || ticks < (count ? 0 : 1)) return usage();
     std::vector<const char*> paths;
     if (count) paths.push_back(argv[2]);
     else for (int i = 5; i < argc; i++) paths.push_back(argv[i]);

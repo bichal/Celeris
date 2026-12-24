@@ -5,24 +5,24 @@ import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Compatibility path: backs every handle with a {@link ByteBuffer#allocateDirect}
  * buffer instead of a {@code MemorySegment}. Still off-heap (the JVM allocates
  * these outside the managed heap exactly like FFM segments) and still
  * zero-copy for bulk transfers via {@link ByteBuffer#put}/{@link ByteBuffer#get}
- * -- what's lost versus {@link FfmMemoryBackend} is the ability to hand a raw
+ * -- what's lost versus {@code FfmMemoryBackend} is the ability to hand a raw
  * pointer to native code (so native zstd is unavailable in this mode and
  * {@code CelerisCodecs} picks deflate instead; {@link #byteBuffer} still lets
  * deflate work on these buffers in place).
  *
  * <p>Byte order is pinned to {@link ByteOrder#LITTLE_ENDIAN} to match the
- * layout {@link FfmMemoryBackend} produces via {@code JAVA_INT_UNALIGNED}/
+ * layout {@code FfmMemoryBackend} produces via {@code JAVA_INT_UNALIGNED}/
  * {@code JAVA_LONG_UNALIGNED} on every platform this mod targets (x86_64,
  * aarch64) -- so a wire format written by one backend reads correctly under
  * the other, which matters for {@code FrameHeader} and any persisted bytes.
  */
-@SuppressWarnings("JavadocReference")
 public final class HeapMemoryBackend implements MemoryBackend {
 
     // Real acquire/release semantics over a direct ByteBuffer -- unlike
@@ -200,8 +200,8 @@ public final class HeapMemoryBackend implements MemoryBackend {
     @Override
     public void fill(long handle, long offset, long length, byte value) {
         ByteBuffer b = bufferOf(handle);
-        int off = idx(offset);
-        int end = idx(offset + length);
+        int off = (int) Objects.checkFromIndexSize(offset, length, b.capacity()); // before the first byte is written
+        int end = off + (int) length;
         // 8 bytes per store on the bulk of the range, byte tail.
         long word = (value & 0xFFL) * 0x0101010101010101L;
         int i = off;

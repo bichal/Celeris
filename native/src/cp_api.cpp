@@ -172,6 +172,7 @@ CP_EXPORT int32_t cp_step(void* bodies, int32_t capacity, const cp_terrain* terr
 }
 
 CP_EXPORT int32_t cp_bucket_count(int32_t capacity) {
+    if (capacity <= 0 || capacity > CP_MAX_CAPACITY) return -1;
     int64_t want = (int64_t) capacity * 2;
     int64_t t = 16;
     while (t < want) t <<= 1;
@@ -180,8 +181,8 @@ CP_EXPORT int32_t cp_bucket_count(int32_t capacity) {
 
 CP_EXPORT int32_t cp_broadphase(void* bodies, int32_t capacity, int32_t count, int32_t* buckets, int32_t buckets_len,
                                 double margin, int32_t* pairs, int32_t pair_capacity, int32_t flags) {
-    if (bodies == nullptr || ((uintptr_t) bodies & 63u) != 0 || capacity <= 0 || (capacity % CP_LANE_PAD) != 0
-            || count < 0 || count > capacity || buckets == nullptr || buckets_len < cp_bucket_count(capacity) + 1
+    if (bodies == nullptr || ((uintptr_t) bodies & 63u) != 0 || capacity <= 0 || capacity > CP_MAX_CAPACITY
+            || (capacity % CP_LANE_PAD) != 0 || count < 0 || count > capacity || buckets == nullptr || buckets_len < cp_bucket_count(capacity) + 1
             || pair_capacity < 0 || (pairs == nullptr && pair_capacity > 0)) {
         return -1;
     }

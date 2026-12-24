@@ -7,6 +7,8 @@ import net.bichal.mods.celeris.physics.PhysicsJniTestAccess;
 import net.bichal.mods.celeris.physics.PhysicsMode;
 import net.bichal.mods.celeris.physics.PhysicsTestAccess;
 import net.bichal.mods.celeris.physics.TerrainView;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -30,6 +32,32 @@ class PhysicsHostileInputTest {
     private static final int FIELDS = 8;
 
     private record Kernel(String name, PhysicsFactory factory) {
+    }
+
+    // The ISA is the library's, not a kernel's: what is chosen here would stay for the tests of other classes.
+    private static final List<Runnable> RESTORE_ISA = new ArrayList<>();
+
+    @BeforeAll
+    static void rememberTheIsa() {
+        try {
+            PhysicsFactory nat = PhysicsTestAccess.nativeFactory();
+            String isa = PhysicsTestAccess.forceNativeIsa(nat, "");
+            RESTORE_ISA.add(() -> PhysicsTestAccess.forceNativeIsa(nat, isa));
+        } catch (Throwable noFfm) {
+            // Nothing to restore.
+        }
+        try {
+            String isa = PhysicsJniTestAccess.forceJniIsa("");
+            RESTORE_ISA.add(() -> PhysicsJniTestAccess.forceJniIsa(isa));
+        } catch (Throwable notBuilt) {
+            // Nothing to restore.
+        }
+    }
+
+    @AfterAll
+    static void restoreTheIsa() {
+        RESTORE_ISA.forEach(Runnable::run);
+        RESTORE_ISA.clear();
     }
 
     private static List<Kernel> kernels() {
