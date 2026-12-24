@@ -18,6 +18,8 @@ Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something l
 
 ### Changed
 
+- The build for 1.21.10 also loads on Minecraft 1.21.5 and 1.21.6, for the mods that have Celeris inside. To install it by
+  itself there, the file is still the one for 1.21.1.
 - `PayloadCompression.compress` refuses more than 8 MiB of data, however small it gets: no receiver accepts it.
 - `PacketPipeline.decodeInbound` throws `IllegalStateException` for a frame that does not decompress to exactly the size
   given.

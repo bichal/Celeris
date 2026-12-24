@@ -16,6 +16,9 @@ This page is for maintainers.
 ./bichal release celeris --push   # the same, then pushes the tag v<version>
 ```
 
+To let people try it before that, add `--beta` or `--alpha`: it tags the next one of that version (`v<version>-beta.1`,
+then `-beta.2`...), as often as you like and with nothing to commit. The sites show it as a beta or an alpha.
+
 The tag makes CI build every library and jar, test them, and publish them to GitHub, Modrinth, CurseForge and the
 Maven repository. If one of the sites fails, the others still get theirs, and the *Publish release* workflow
 uploads the files that are missing. The build logic's wiki explains

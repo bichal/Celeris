@@ -84,13 +84,13 @@ mod_menu = true
 
 # One build per binary-compatible group of Minecraft versions, each boot-tested
 # on real NeoForge servers for every version listed in its game_versions:
-#   1.21.1  -> 1.21 .. 1.21.6    (pre-1.21.7 payload registration API)
-#   1.21.10 -> 1.21.7 .. 1.21.10 (new payload API, still ResourceLocation)
+#   1.21.1  -> 1.21 .. 1.21.6
+#   1.21.10 -> 1.21.7 .. 1.21.10 (also runs on 1.21.5 and 1.21.6: see its block)
 #   1.21.11 -> 1.21.11           (ResourceLocation renamed to Identifier)
 #   26.1    -> 26.1 .. 26.3      (Java 25 build: final FFM API, native zstd)
 # game_versions is what CI publishes to Modrinth/CurseForge and how the release
 # name is built (e.g. 0.1.0-1.21.(0-6)); minecraft_version_range must cover
-# exactly the same versions.
+# them all.
 # Versions: bichal-build-logic's "bichal" profile (1.21.1, 1.21.10, 1.21.11,
 # 26.1; Minecraft/NeoForge builds in its common TOML). branches: extra projects,
 # built against vcs_version (example/, against Celeris).
@@ -113,9 +113,10 @@ minecraft_version_range = "[1.21,1.21.7)"
 neo_version_range = "[21.0,21.7)"
 game_versions = ["1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6"]
 
+# Starts at 1.21.5 for the mods that have Celeris inside: Tessera's 1.21.10 build does.
 ["1.21.10"]
-minecraft_version_range = "[1.21.7,1.21.11)"
-neo_version_range = "[21.7,21.11)"
+minecraft_version_range = "[1.21.5,1.21.11)"
+neo_version_range = "[21.5,21.11)"
 game_versions = ["1.21.7", "1.21.8", "1.21.9", "1.21.10"]
 
 ["1.21.11"]
