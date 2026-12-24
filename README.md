@@ -6,18 +6,23 @@
 <img src="https://img.shields.io/badge/Type-Library-7c3aed?style=for-the-badge" alt="Library">
 </p>
 
+<!-- publish:off -->
+<!-- Only on GitHub: CurseForge wants links to other sites at the bottom of the page, after the description. -->
 <p align="center">
-<!-- Each store page links to the other platforms, never to itself; GitHub shows all of them. -->
-<!-- publish:only curseforge -->
 <a href="https://modrinth.com/mod/sQphaM3I"><img src="https://img.shields.io/badge/Download_on-Modrinth-1bd96a?style=for-the-badge&logo=modrinth&logoColor=white" alt="Download on Modrinth"></a>
-<!-- /publish:only -->
-<!-- publish:only modrinth -->
 <a href="https://www.curseforge.com/projects/1722411"><img src="https://img.shields.io/badge/Download_on-CurseForge-f16436?style=for-the-badge&logo=curseforge&logoColor=white" alt="Download on CurseForge"></a>
-<!-- /publish:only -->
 <a href="https://github.com/bichal/Celeris/releases"><img src="https://img.shields.io/badge/Download_on-GitHub-24292f?style=for-the-badge&logo=github&logoColor=white" alt="Download on GitHub"></a>
 </p>
+<!-- publish:on -->
 
-> **Celeris is a performance library for NeoForge and Fabric mods.** It gives other mods fast building blocks so they can do heavy work without slowing the game down. On its own it adds nothing you can see in game: you install it because a mod you want needs it.
+> **Celeris is a performance library for NeoForge and Fabric mods.** You install it because a mod you want needs it. On its own it adds nothing you can see in game: it gives those mods fast building blocks, so that they can do heavy work without slowing the game down.
+
+## 📦 Requirements
+
+- 🟩 **Minecraft:** 1.20 to 1.21.11, or 26.1 to 26.3. Download the file made for your version.
+- 🔶 **Loader:** NeoForge, or Fabric with Fabric API, and Forge on 1.20 and 1.20.1.
+- ☕ **Java:** 17 up to 1.20.4, 21 up to 1.21.11, 25 for 26.x. The official launcher already brings the right one.
+- 🖥️ **Where:** wherever the mod that needs it goes, client or server. Players without Celeris can join a server that has it.
 
 ## ⚡ What it gives those mods
 
@@ -36,53 +41,38 @@
 
 - ✅ Every fast path has a pure-Java fallback. If something can't run the fast way on your machine, Celeris uses the
   slower one instead of crashing.
-- ✅ Optional on both sides of a connection: players without Celeris can join a server that has it, and you can join
-  any server with it. A Fabric client can also join a NeoForge server with Celeris.
+- ✅ Optional on both sides of a connection: you can also join any server with it, and a Fabric client can join a
+  NeoForge server that has it.
 - ✅ Network payloads are size-capped and their headers are checked before anything uses them.
 - ✅ The native code is checked with AddressSanitizer and UBSan in CI, and its results match the Java version bit
   for bit.
 
 ## 🏁 How fast
 
-Each building block, measured against what a mod would otherwise use (JMH, Java 21, a shared 4-core cloud VM,
-October 2026 with Celeris 0.2.3. The physics kernel has since started checking every item for impossible values; it
-is within about 3 % of the build before those checks (measured 2026-10-30). Method and full tables in the
-[benchmarks page](https://github.com/bichal/Celeris/wiki/Benchmarks)):
+| Job | With Celeris | Without | |
+|---|---|---|---|
+| A server with 20,000 items falling (with the Velox mod) | 28.0 ms per tick | 493.0 ms | **18× faster** |
+| The same items once they rest | 21.3 ms per tick | 260.4 ms | **12× faster** |
+| Compressing 38 KiB of mod data | 542 MiB/s | 42 MiB/s, Java's deflate | **12.8× faster**, nearly the same size |
+| Decompressing it | 1,296 MiB/s | 417 MiB/s | **3.1× faster** |
+| One worker thread handing results to the game | 39.5 million/s | 8.0 million/s, JCTools | **4.9× faster** |
 
-- 🖥️ **A real server with 20,000 dropped items** (Minecraft 1.21.1, with the Velox mod, median of 3 runs on 2026-10-30):
-  **28.0 ms per tick instead of 493.0 ms** while they fall (18× faster) and **21.3 ms instead of 260.4 ms** once they
-  rest (12×), back to a full 20 TPS. The gain is Velox batching the item movement and skipping vanilla's per-item
-  work, not native code: with the Java, JNI or FFM kernel the server gives the same tick to within noise.
-- 🗜️ **12.8× faster compression** than Java's built-in deflate (what Minecraft uses) for nearly the same size, and
-  **3.1× faster decompression**. As fast as zstd-jni in a jar a quarter of its size.
-- ⚙️ **Three physics engines, same results bit for bit:** the Java kernel, and the native kernel through JNI or FFM.
-  Stepping 32,768 items on one thread takes 6.97 ms in Java, 3.41 ms through JNI and 3.52 ms through FFM (AVX2): the
-  native kernel is about 2× faster in the kernel itself, but the step is only 1 to 2 % of a server tick with native
-  code and about 7 % with Java, so it is **off by default**. A mod that gains from it asks with
-  `CelerisPhysics.allowNative("modid")` (Velox does), and `-Dceleris.physics.engine=java|auto|jni|ffm` overrides.
-- 🧲 **Item piles no longer stall**: finding the touching items in a pile of 16,384 takes 0.23 ms instead of up to a
-  second (Java, JNI and FFM tie).
-- 🧵 **4.9× faster hand-off** from one worker thread to the game thread than JCTools, and still ahead with two or
-  three workers.
+![Milliseconds per tick of a server with thousands of dropped items](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/ingame.png)
 
-![Server tick benchmark](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/ingame.png)
-![Compression benchmark](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/compression.png)
-![Physics benchmark](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/physics.png)
-![Broadphase benchmark](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/broadphase.png)
-![Queue benchmark](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/queues.png)
+A server has 50 ms for each tick, so those 20,000 items go from 2 to 4 ticks per second to the full 20. That gain comes
+from Velox moving the items in batches with Celeris. Native code is not what makes the difference there, so the native
+physics kernel is off until a mod asks for it.
 
-## 📦 Requirements
-
-- 🟩 **Minecraft:** 1.20 to 26.3. Download the file made for your version.
-- 🔶 **Loader:** NeoForge or Fabric (with [Fabric API](https://modrinth.com/mod/fabric-api)), and Forge on 1.20 and 1.20.1, on the client and on the server.
-- ☕ **Java:** 17 up to 1.20.4, 21 up to 1.21.11, 25 for 26.x.
+Server: Minecraft 1.21.1, median of three runs on 2026-10-30. The rest: Celeris 0.2.3, October 2026, on a shared 4-core
+cloud machine. The [benchmarks page](https://github.com/bichal/Celeris/wiki/Benchmarks) has the method, every table, and
+the cases where Celeris is not the fastest.
 
 ## ⚙️ Settings
 
 - **Network compression level** (0 to 9, default 1): how hard Celeris compresses the packets it sends. 0 sends them
   uncompressed, 1 is the fastest, 9 gives the smallest packets. Only the sender's setting matters.
   - **NeoForge:** Mods → Celeris → Config, or `compressionLevel` in `config/celeris-common.toml`.
-  - **Fabric:** with [Mod Menu](https://modrinth.com/mod/modmenu), Mods → Celeris → Config; or `compressionLevel`
+  - **Fabric:** with Mod Menu, Mods → Celeris → Config; or `compressionLevel`
     in `config/celeris.properties` (restart after editing it by hand).
 - **Fast game compression** (off by default, experimental): Minecraft's own packets and saved chunks through native
   deflate too, 1.5 to 3 times faster in the same format. Worlds and other players need nothing. What Krypton
@@ -109,6 +99,12 @@ The **[Celeris wiki](https://github.com/bichal/Celeris/wiki)** has the settings,
 build the project.
 
 <p align="center">
+<!-- publish:only curseforge -->
+<a href="https://modrinth.com/mod/sQphaM3I"><img src="https://img.shields.io/badge/Also_on-Modrinth-1bd96a?style=for-the-badge&logo=modrinth&logoColor=white" alt="Also on Modrinth"></a>
+<!-- /publish:only -->
+<!-- publish:only modrinth -->
+<a href="https://www.curseforge.com/projects/1722411"><img src="https://img.shields.io/badge/Also_on-CurseForge-f16436?style=for-the-badge&logo=curseforge&logoColor=white" alt="Also on CurseForge"></a>
+<!-- /publish:only -->
 <a href="https://github.com/bichal/Celeris/wiki"><img src="https://img.shields.io/badge/Wiki-Guide_--_source-24292f?style=for-the-badge&logo=github&logoColor=white" alt="Guide and source on GitHub"></a>
 <a href="https://github.com/bichal/Celeris/issues"><img src="https://img.shields.io/badge/Found_a_bug-Report_it-d73a4a?style=for-the-badge&logo=github&logoColor=white" alt="Report a bug"></a>
 <a href="https://github.com/bichal/Celeris/tree/main/docs/changelogs"><img src="https://img.shields.io/badge/Whats_new-Changelog-2f81f7?style=for-the-badge&logo=github&logoColor=white" alt="Changelog"></a>
@@ -136,8 +132,6 @@ See [`LICENSE`](./LICENSE) for the full summary.
 Celeris is made by Bichal. If you use, modify, or redistribute Celeris, or build on it, keep this credit and name Bichal as the original author. This requirement is an additional term under section 7 of the AGPL-3.0.
 
 Want to use Celeris in a closed-source or commercial project? Contact Bichal for a separate commercial license.
-
-<!-- publish:on -->
 
 ---
 
