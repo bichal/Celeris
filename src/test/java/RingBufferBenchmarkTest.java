@@ -21,13 +21,9 @@ class RingBufferBenchmarkTest {
     private static final int ITEMS_PER_PRODUCER = 200_000;
     private static final int WARMUP_TRIALS = 2;
     private static final int MEASURED_TRIALS = 5;
-    private static final int RING_CAPACITY = 1 << 12; // must stay power of two
-    // Bumped from 1<<12 (4096) to 1<<16 (65536). At 4096 the ring saturates
-    // during the bursty windows of a 4-producer / 1-consumer workload even
-    // with batched consumption, which is what produced the wide variance
-    // between trials (6.9M-17.5M ops/s in the same run). More headroom
-    // means producers hit tryPublish()==false far less often.
-    private static final int RING_CAPACITY_TUNED = 1 << 16;
+    // The same for every bounded contender, and a power of two for the ring. At 1 << 12 the bursts of 4 producers
+    // fill it even with batched consumption, and what is measured is mostly the waiting.
+    private static final int CAPACITY = 1 << 16;
     private static final int CONSUME_BATCH = 64;
 
     //* MpscRingBuffer
@@ -93,14 +89,14 @@ class RingBufferBenchmarkTest {
     }
 
     private long runRingBufferTrial() {
-        try (MpscRingBuffer ring = new MpscRingBuffer(RING_CAPACITY_TUNED, Long.BYTES)) {
+        try (MpscRingBuffer ring = new MpscRingBuffer(CAPACITY, Long.BYTES)) {
             long[] out = new long[CONSUME_BATCH];
             return timeTrial(() -> publishWithBackoff(ring, 1L), () -> ring.tryConsumeBatch(out, 0, CONSUME_BATCH));
         }
     }
 
     private long runArrayBlockingQueueTrial() {
-        ArrayBlockingQueue<Long> queue = new ArrayBlockingQueue<>(RING_CAPACITY);
+        ArrayBlockingQueue<Long> queue = new ArrayBlockingQueue<>(CAPACITY);
         return timeTrial(() -> queue.put(1L), () -> {
             queue.take();
             return 1;
@@ -108,7 +104,7 @@ class RingBufferBenchmarkTest {
     }
 
     private long runLinkedBlockingQueueTrial() {
-        LinkedBlockingQueue<Long> queue = new LinkedBlockingQueue<>(RING_CAPACITY);
+        LinkedBlockingQueue<Long> queue = new LinkedBlockingQueue<>(CAPACITY);
         return timeTrial(() -> queue.put(1L), () -> {
             queue.take();
             return 1;

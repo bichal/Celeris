@@ -84,7 +84,7 @@ public final class MpscRingBuffer implements AutoCloseable {
     }
 
     public MpscRingBuffer(MemoryBackend backend, int capacityPow2, int slotBytes) {
-        if (!BranchlessTables.isPowerOfTwo(capacityPow2) || capacityPow2 <= 0) {
+        if (!BranchlessTables.isPowerOfTwo(capacityPow2)) {
             throw new IllegalArgumentException("Celeris ring buffer capacity must be a positive power of two");
         }
         if (slotBytes <= 0) {

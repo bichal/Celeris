@@ -351,8 +351,10 @@ The native engines are about 1.5× faster than the Java kernel here, in line wit
 table in [Batch physics](#batch-physics) (another CPU). JNI and FFM tie: the ~10 % gap on batches of 16 in this table is inside this
 harness's noise (±8 %), and a cloud-VM re-measurement with 8 alternating rounds finds none (JNI −2 % to +5 % of FFM).
 MPSC ring buffer, median of the run: `MpscRingBuffer` 19.7 M ops/s, `ArrayBlockingQueue`
-9.7 M, `LinkedBlockingQueue` 8.9 M, `ConcurrentLinkedQueue` 7.8 M (2.0× the best contender). Nearest-of-3: 48.9 ns
-against 40.3 ns per query (1.21×).
+9.7 M, `LinkedBlockingQueue` 8.9 M, `ConcurrentLinkedQueue` 7.8 M. The ring had 65,536 slots in that run and the bounded
+JDK queues 4,096, which favours the ring. With 65,536 for all, on 2026-12-24 on a cloud VM with 4 vCPUs (one more thread
+than CPUs, so the numbers are lower): 5.7 M, 4.7 M, 4.0 M and 3.2 M, 1.2× the best contender. Nearest-of-3: 48.9 ns against
+40.3 ns per query (1.21×).
 
 The dirty queue changed in this version (growable bitset made of fixed chunks, overflow list), so it has a regression
 test (`LongRingDirtyQueueTest`) but no throughput figure yet.
