@@ -14,7 +14,6 @@ import net.bichal.mods.celeris.pipeline.transit.TransitQueue;
 import net.bichal.mods.celeris.pipeline.transit.TransitSolver;
 import org.junit.jupiter.api.Test;
 
-import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -400,26 +399,11 @@ class TransitSolverTest {
             }
         };
         Net net = tNetwork(sink, new RoundRobinRouter());
-        int sent = 0;
-        for (int t = 0; t < 4000; t++) {
-            if (t % 2 == 0) net.solver.insert(ORIGIN, E, sent++);
+        int[] ticks = {0};
+        GraphTestSupport.assertStopsAllocating(() -> {
+            if (ticks[0] % 2 == 0) net.solver.insert(ORIGIN, E, ticks[0] / 2);
+            ticks[0]++;
             net.tick(1);
-        }
-        for (int t = 0; t < 8000; t++) {
-            if (t % 2 == 0) net.solver.insert(ORIGIN, E, sent++);
-            net.tick(1);
-        }
-        var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        long tid = Thread.currentThread().threadId();
-        long perTick = Long.MAX_VALUE;
-        for (int window = 0; window < 6; window++) {
-            long before = threads.getThreadAllocatedBytes(tid);
-            for (int t = 0; t < 1000; t++) {
-                if (t % 2 == 0) net.solver.insert(ORIGIN, E, sent++);
-                net.tick(1);
-            }
-            perTick = Math.min(perTick, (threads.getThreadAllocatedBytes(tid) - before) / 1000);
-        }
-        assertTrue(perTick < 64, "tick allocated " + perTick + " bytes");
+        });
     }
 }

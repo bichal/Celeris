@@ -4,6 +4,11 @@ import net.bichal.mods.celeris.core.topology.NodeId;
 import net.bichal.mods.celeris.graph.segmented.GraphSegment;
 import net.bichal.mods.celeris.graph.segmented.SegmentedGraphImpl;
 
+import java.lang.management.ManagementFactory;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 @SuppressWarnings("unused")
 final class GraphTestSupport {
 
@@ -96,5 +101,24 @@ final class GraphTestSupport {
             throw new AssertionError("Expected exactly 1 segment, found " + segments.size());
         }
         return segments.iterator().next();
+    }
+
+    /**
+     * Ticks until a thousand ticks allocate nothing, once 12,000 have filled the network. Until its code is
+     * compiled a tick may allocate what the compiler then takes out, such as its vectors, and on a busy machine
+     * that takes as long as it takes.
+     */
+    static void assertStopsAllocating(Runnable tick) {
+        var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long thread = Thread.currentThread().threadId();
+        for (int i = 0; i < 12_000; i++) tick.run();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        long perTick;
+        do {
+            long before = threads.getThreadAllocatedBytes(thread);
+            for (int i = 0; i < 1000; i++) tick.run();
+            perTick = (threads.getThreadAllocatedBytes(thread) - before) / 1000;
+        } while (perTick >= 64 && System.nanoTime() < deadline);
+        assertTrue(perTick < 64, "a tick still allocated " + perTick + " bytes");
     }
 }
