@@ -37,8 +37,22 @@ public final class CelerisConfig {
     /** Points {@link CelerisSettings} at this file; the default applies until the file is loaded. */
     public static void install() {
         CelerisSettings.compressionLevelSource(() -> SPEC.isLoaded()
-                ? COMPRESSION_LEVEL.getAsInt()
+                ? COMPRESSION_LEVEL.get()
                 : CelerisSettings.DEFAULT_COMPRESSION_LEVEL);
+    }
+
+    /** As the file has it; what applies is what it said when the game started (see {@link EarlySettings}). */
+    public static boolean fastGameCompression() {
+        return FAST_GAME_COMPRESSION.get();
+    }
+
+    /** Both settings at once, from {@code CelerisConfigScreen}: saved if they changed. */
+    public static void set(int compressionLevel, boolean fastGameCompression) {
+        if (compressionLevel != COMPRESSION_LEVEL.get() || fastGameCompression != FAST_GAME_COMPRESSION.get()) {
+            COMPRESSION_LEVEL.set(compressionLevel);
+            FAST_GAME_COMPRESSION.set(fastGameCompression);
+            SPEC.save();
+        }
     }
 
     public static ModConfig.Type type() {

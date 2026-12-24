@@ -1,3 +1,4 @@
+//? if >=1.20.5 {
 import net.bichal.mods.celeris.core.memory.CompressionCodec;
 import net.bichal.mods.celeris.core.memory.DeflateCompressionCodecTestAccess;
 import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
@@ -36,3 +37,4 @@ class DeflateOnFfmTest {
         }
     }
 }
+//?}

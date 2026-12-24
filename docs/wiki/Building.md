@@ -4,7 +4,7 @@ This page is for people who want to build Celeris from source.
 
 ## What you need
 
-- A JDK 25 to run Gradle. Fabric Loom needs it. The build downloads Java 21 by itself for the 1.21.x targets.
+- A JDK 25 to run Gradle. Fabric Loom needs it. The build downloads Java 17 and 21 by itself for the versions before 26.1.
 - The shared build logic, in a folder named `bichal-build-logic`, next to the Celeris folder.
 - CMake and a C++ compiler, only if you want to build the native libraries.
 
@@ -26,7 +26,7 @@ The folder must be called `bichal-build-logic`. If it is missing, the build stop
 
 ```bash
 ./gradlew build                      # every Minecraft version, with tests
-./gradlew :1.21.1:runClient          # a test game for one version, on NeoForge
+./gradlew :1.21.1:runClient          # a test game for one version, on NeoForge (Forge for 1.20.1)
 ./gradlew :1.21.1-fabric:runClient   # the same, on Fabric
 ./gradlew buildAndCollect            # release jars, in build/libs/
 ```

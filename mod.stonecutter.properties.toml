@@ -5,8 +5,11 @@
 # with a one-time warning.
 enable_preview = true
 add_to_runtime = true
+# Java 17 (Minecraft up to 1.20.4) has an older API: the Unsafe backend takes its place there.
+min_java = 21
 
 [jvm.modules.vector]
+min_java = 21
 add_modules = "jdk.incubator.vector"
 # Preview is needed only by SimdSegmentLanes, which touches java.lang.foreign
 # lanes on JDK 21. javac marks solely the classes that touch preview APIs,
@@ -70,7 +73,7 @@ id = "celeris"
 name = "Celeris"
 group = "net.bichal.mods"
 package = "net.bichal.mods.celeris"
-version = "0.5.0"
+version = "0.4.5"
 authors = "Bichal"
 description = "Celeris: off-heap memory management, lock-free concurrency, and native SIMD/compression engine for NeoForge and Fabric."
 side = "BOTH"
@@ -84,6 +87,9 @@ mod_menu = true
 
 # One build per binary-compatible group of Minecraft versions, each boot-tested
 # on real NeoForge servers for every version listed in its game_versions:
+#   1.20.1  -> 1.20 .. 1.20.1    (Forge, and NeoForge 47.1, which runs its mods; Java 17)
+#   1.20.4  -> 1.20.2 .. 1.20.4  (Java 17)
+#   1.20.6  -> 1.20.5 .. 1.20.6
 #   1.21.1  -> 1.21 .. 1.21.6
 #   1.21.10 -> 1.21.7 .. 1.21.10 (also runs on 1.21.5 and 1.21.6: see its block)
 #   1.21.11 -> 1.21.11           (ResourceLocation renamed to Identifier)
@@ -91,8 +97,8 @@ mod_menu = true
 # game_versions is what CI publishes to Modrinth/CurseForge and how the release
 # name is built (e.g. 0.1.0-1.21.(0-6)); minecraft_version_range must cover
 # them all.
-# Versions: bichal-build-logic's "bichal" profile (1.21.1, 1.21.10, 1.21.11,
-# 26.1; Minecraft/NeoForge builds in its common TOML). branches: extra projects,
+# Versions: bichal-build-logic's "bichal_1_20" profile (Minecraft and loader builds
+# in its common TOML). branches: extra projects,
 # built against vcs_version (example/, against Celeris).
 # `bichal compat` (Mods workflow, action compat): each build's jar on the other
 # versions in its game_versions, as a smoke test on a NeoForge dedicated server
@@ -101,12 +107,27 @@ mod_menu = true
 timeout_minutes = 10
 
 [stonecutter]
-profile = "bichal"
+profile = "bichal_1_20"
 vcs_version = "1.21.1"
 branches = ["example"]
 # Every version is built for NeoForge ("1.21.1") and Fabric ("1.21.1-fabric");
 # loader-specific code reads //? if fabric { ... } (Stonecutter constants).
 loaders = ["neoforge", "fabric"]
+
+["1.20.1"]
+minecraft_version_range = "[1.20,1.20.2)"
+neo_version_range = "[46,48)"
+game_versions = ["1.20", "1.20.1"]
+
+["1.20.4"]
+minecraft_version_range = "[1.20.2,1.20.5)"
+neo_version_range = "[20.2,20.5)"
+game_versions = ["1.20.2", "1.20.3", "1.20.4"]
+
+["1.20.6"]
+minecraft_version_range = "[1.20.5,1.21)"
+neo_version_range = "[20.5,21)"
+game_versions = ["1.20.5", "1.20.6"]
 
 ["1.21.1"]
 minecraft_version_range = "[1.21,1.21.7)"

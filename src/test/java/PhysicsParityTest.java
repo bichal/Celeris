@@ -24,6 +24,7 @@ class PhysicsParityTest {
     private static final int[] RULES = {0, PhysicsMode.RULE_SMALL_MOVES};
 
     private static PhysicsFactory nativeOrSkip() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(PhysicsTestAccess.HAS_FFM, "no FFM engine for this Minecraft version");
         try {
             return PhysicsTestAccess.nativeFactory();
         } catch (Throwable t) {
@@ -42,7 +43,7 @@ class PhysicsParityTest {
         }
     }
 
-    /** FFM is optional (Java 21 without --enable-preview has none): the JNI tests do not depend on it. */
+    /** FFM is optional (Java 17 has none, nor Java 21 without --enable-preview): the JNI tests do not depend on it. */
     private static PhysicsFactory ffmOrNull() {
         try {
             return PhysicsTestAccess.nativeFactory();

@@ -16,10 +16,18 @@ import java.util.List;
 public abstract class CompressionDecoderMixin {
 
     /** Where the game, having read and checked the declared size, starts reading the compressed data. */
+    //? if >=1.20.2 {
     @Inject(method = "decode", cancellable = true, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/network/CompressionDecoder;setupInflaterInput(Lio/netty/buffer/ByteBuf;)V"),
             locals = org.spongepowered.asm.mixin.injection.callback.LocalCapture.CAPTURE_FAILSOFT)
     private void celeris$decode(ChannelHandlerContext context, ByteBuf in, List<Object> out, CallbackInfo ci, int size) {
+    //?} else {
+    /*@Inject(method = "decode", cancellable = true, at = @At(value = "INVOKE", ordinal = 1,
+            target = "Lnet/minecraft/network/FriendlyByteBuf;readableBytes()I"),
+            locals = org.spongepowered.asm.mixin.injection.callback.LocalCapture.CAPTURE_FAILSOFT)
+    private void celeris$decode(ChannelHandlerContext context, ByteBuf in, List<Object> out, CallbackInfo ci,
+                                net.minecraft.network.FriendlyByteBuf sameAsIn, int size) {
+    *///?}
         ByteBuf data = PacketDeflate.decode(context.alloc(), in, size);
         if (data != null) {
             out.add(data);

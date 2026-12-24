@@ -15,8 +15,8 @@ import org.slf4j.LoggerFactory;
 /^*
  * Fabric's config file, {@code config/celeris.properties}: written with the
  * defaults on first start and read on each start. The Mod Menu screen
- * ({@code CelerisConfigScreen}) changes it through {@link #setCompressionLevel},
- * which applies at once and saves. Feeds {@link CelerisSettings}.
+ * ({@code CelerisConfigScreen}) changes it through {@link #set}, which saves.
+ * Feeds {@link CelerisSettings}.
  ^/
 public final class CelerisFabricConfig {
 
@@ -53,25 +53,21 @@ public final class CelerisFabricConfig {
         CelerisSettings.compressionLevelSource(() -> compressionLevel);
     }
 
-    /^* Applies {@code level} (clamped) from the next packet on and writes it to the file. ^/
-    public static void setCompressionLevel(int level) {
+    /^*
+     * Writes both to the file if they changed. The level (clamped) applies from the next packet on, and
+     * {@code fastGameCompression} from the next start.
+     ^/
+    public static void set(int level, boolean fast) {
         int clamped = CelerisSettings.clampCompressionLevel(level);
-        if (clamped != compressionLevel) {
+        if (clamped != compressionLevel || fast != fastGameCompression) {
             compressionLevel = clamped;
+            fastGameCompression = fast;
             save(file(), clamped);
         }
     }
 
     public static boolean fastGameCompression() {
         return fastGameCompression;
-    }
-
-    /^* Writes it to the file; it applies from the next start on. ^/
-    public static void setFastGameCompression(boolean on) {
-        if (on != fastGameCompression) {
-            fastGameCompression = on;
-            save(file(), compressionLevel);
-        }
     }
 
     private static Path file() {

@@ -1,9 +1,9 @@
 import net.bichal.gradle.BichalModExtension
 import net.bichal.gradle.gameRuns
-import net.neoforged.moddevgradle.dsl.NeoForgeExtension
+import net.neoforged.moddevgradle.dsl.ModDevExtension
 
-// bichal.mod: bichal.neoforge-mod on the NeoForge nodes ("1.21.1"),
-// bichal.fabric-mod on the Fabric ones ("1.21.1-fabric").
+// bichal.mod: bichal.neoforge-mod on the NeoForge nodes ("1.21.1"), bichal.forge-mod
+// on 1.20.1's, bichal.fabric-mod on the Fabric ones ("1.21.1-fabric").
 plugins {
     id("bichal.mod")
     `maven-publish`
@@ -11,9 +11,7 @@ plugins {
 
 val modProps = extensions.getByType(BichalModExtension::class.java).props
 
-pluginManager.withPlugin("net.neoforged.moddev") {
-    configure<NeoForgeExtension> { gameRuns(project) }
-}
+extensions.findByType<ModDevExtension>()?.apply { gameRuns(project) }
 
 // Natives (zstd, celeris_physics) and their JNI symbol check, Mod Menu's API, metadata
 // expansion, legal files and buildAndCollect come from bichal.mod ([natives.*],

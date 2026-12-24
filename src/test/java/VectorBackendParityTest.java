@@ -1,12 +1,8 @@
 import net.bichal.mods.celeris.api.CelerisFeatures;
 import net.bichal.mods.celeris.api.simd.VectorOperations;
-import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
-import net.bichal.mods.celeris.core.memory.backend.HeapMemoryBackend;
 import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
-import net.bichal.mods.celeris.core.memory.backend.UnsafeMemoryBackend;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -81,7 +77,7 @@ class VectorBackendParityTest {
             for (int i = 0; i < size && amount > 0; i++) {
                 expected[i] = (byte) Math.max(0, (data[i] & 0xFF) - (long) amount);
             }
-            for (MemoryBackend memory : List.of(new HeapMemoryBackend(), new UnsafeMemoryBackend(), new FfmMemoryBackend())) {
+            for (MemoryBackend memory : MemoryBackends.all()) {
                 try (memory) {
                     long handle = memory.allocate(size, 8);
                     memory.copyFromHeap(handle, 0, data, 0, size);

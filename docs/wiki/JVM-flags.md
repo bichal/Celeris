@@ -6,8 +6,9 @@ Celeris works without any startup flags. The flags on this page turn on faster c
 
 | Minecraft | Java | Flags | What they turn on |
 |---|---|---|---|
-| 1.21.x | 21 | `--enable-preview` | FFM memory. |
-| 1.21.x | 21 | `--enable-preview --add-modules=jdk.incubator.vector` | The same, plus faster SIMD math. |
+| 1.20 to 1.20.4 | 17 | None | Java 17 has neither. Celeris uses `Unsafe` memory and its native parts. |
+| 1.20.5 to 1.21.11 | 21 | `--enable-preview` | FFM memory. |
+| 1.20.5 to 1.21.11 | 21 | `--enable-preview --add-modules=jdk.incubator.vector` | The same, plus faster SIMD math. |
 | 26.x | 25 | `--add-modules=jdk.incubator.vector` | Faster SIMD math. Java 25 has FFM memory without a flag. |
 
 The native parts (the physics kernel, zstd and libdeflate) need no flags.
@@ -43,7 +44,7 @@ Example for a Java 21 server:
 ## Two things to avoid
 
 - Do not add `--enable-native-access` on NeoForge. On Java 21 it blocks the FFM path for NeoForge mods. Fabric is fine with `--enable-native-access=ALL-UNNAMED`, which also silences native access warnings.
-- Do not add `--enable-preview` on Java 25. It is only for Java 21.
+- Do not add `--enable-preview` on Java 17 or 25. It is only for Java 21.
 
 ## Check that it worked
 

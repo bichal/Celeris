@@ -1,7 +1,6 @@
-//? if fabric {
+//? if fabric || <1.21 {
 /*package net.bichal.mods.celeris.client;
 
-import net.bichal.mods.celeris.config.CelerisFabricConfig;
 import net.bichal.mods.celeris.config.CelerisSettings;
 import net.bichal.mods.celeris.config.OtherMods;
 import net.minecraft.ChatFormatting;
@@ -16,9 +15,10 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /^*
- * Celeris's settings on Fabric, opened from Mod Menu ({@code CelerisModMenu}).
- * Built from vanilla widgets only; the value is saved when the screen closes.
- * NeoForge uses its own generated screen for {@code CelerisConfig} instead.
+ * Celeris's settings, opened from Mod Menu on Fabric ({@code CelerisModMenu}) and from
+ * the mod list on NeoForge before Minecraft 1.21, where NeoForge has no screen of its
+ * own for {@code CelerisConfig}. Built from vanilla widgets only; the values are saved
+ * when the screen closes.
  ^/
 public final class CelerisConfigScreen extends Screen {
 
@@ -27,11 +27,19 @@ public final class CelerisConfigScreen extends Screen {
 
     private final Screen parent;
     private int level = CelerisSettings.compressionLevel();
-    private boolean fastGameCompression = CelerisFabricConfig.fastGameCompression();
+    private boolean fastGameCompression;
+    private final Save save;
 
-    public CelerisConfigScreen(Screen parent) {
+    /^* Where the settings go: the file of the loader. ^/
+    public interface Save {
+        void settings(int compressionLevel, boolean fastGameCompression);
+    }
+
+    public CelerisConfigScreen(Screen parent, boolean fastGameCompression, Save save) {
         super(Component.translatable("celeris.configuration.title"));
         this.parent = parent;
+        this.fastGameCompression = fastGameCompression;
+        this.save = save;
     }
 
     @Override
@@ -66,8 +74,7 @@ public final class CelerisConfigScreen extends Screen {
 
     @Override
     public void onClose() {
-        CelerisFabricConfig.setCompressionLevel(this.level);
-        CelerisFabricConfig.setFastGameCompression(this.fastGameCompression);
+        this.save.settings(this.level, this.fastGameCompression);
         try {
             Minecraft.getInstance().setScreen(this.parent);
         } catch (NoSuchMethodError moved) { // from 26.2 on

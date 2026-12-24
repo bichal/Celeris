@@ -3,6 +3,7 @@
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
+import net.bichal.mods.celeris.config.CelerisFabricConfig;
 
 /^*
  * Mod Menu entrypoint (fabric.mod.json "modmenu"): the Config button next to
@@ -13,7 +14,7 @@ public final class CelerisModMenu implements ModMenuApi {
 
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        return CelerisConfigScreen::new;
+        return parent -> new CelerisConfigScreen(parent, CelerisFabricConfig.fastGameCompression(), CelerisFabricConfig::set);
     }
 }
 *///?}

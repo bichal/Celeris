@@ -16,10 +16,13 @@ repositories {
 }
 
 dependencies {
-    // One artifact per Minecraft build: celeris-1.21.1, celeris-1.21.10, celeris-1.21.11 or celeris-26.1
+    // One artifact per Minecraft build: celeris-1.20.1, 1.20.4, 1.20.6, 1.21.1, 1.21.10, 1.21.11 or 26.1
     implementation("net.bichal.mods:celeris-1.21.1:VERSION")
 }
 ```
+
+`celeris-1.20.1` is for Forge, which runs the game under other names: there it is `modImplementation`, which ModDevGradle's
+`legacyforge` plugin has.
 
 For Fabric with Fabric Loom, use the `-fabric` artifact:
 
@@ -41,6 +44,8 @@ versionRange = "[VERSION,)"
 ordering = "AFTER"
 side = "BOTH"
 ```
+
+Up to 1.20.4 the file is called `mods.toml`, and says `mandatory = true` instead of `type = "required"`.
 
 For Fabric, add `"celeris": ">=VERSION"` to the `depends` section of `fabric.mod.json`.
 

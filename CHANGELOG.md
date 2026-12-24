@@ -5,10 +5,13 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 ## [Unreleased]
 
-Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something listed under Removed.
+Version 0.4.5. Mods compiled against 0.4.0 run on it unless they use something listed under Removed.
 
 ### Added
 
+- Minecraft 1.20 to 1.20.6, on NeoForge and Fabric. The file for 1.20 and 1.20.1 is for Forge as well. Up to 1.20.4 the game
+  runs on Java 17, which has no FFM memory and no SIMD module for Celeris to use: the native libraries and `Unsafe` take
+  their place, and `CompressedPayload` has `read` and `write` instead of `STREAM_CODEC`.
 - `CompressedPayload.STREAM_CODEC`: puts a compressed payload in a payload type of the mod's own.
 - `NativeLibraries.extract(Class, String)`: a mod that depends on Celeris can unpack its own native libraries with it.
 - Android is recognised, and gets the Java paths at once: a library built for desktop Linux does not load there.

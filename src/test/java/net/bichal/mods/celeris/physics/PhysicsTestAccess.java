@@ -15,7 +15,15 @@ public final class PhysicsTestAccess {
         return new HeapPhysicsFactory();
     }
 
-    /** The native engine; throws if the library for this platform is not on the classpath. */
+    /** Whether this Minecraft version's jar has the FFM engine: up to 1.20.4 it runs on Java 17, and has JNI's only. */
+    public static final boolean HAS_FFM =
+            //? if >=1.20.5 {
+            true;
+            //?} else
+            //false;
+
+    /** The native engine on FFM; throws if there is none, or the library for this platform is not on the classpath. */
+    //? if >=1.20.5 {
     public static PhysicsFactory nativeFactory() {
         return new SegmentPhysicsFactory();
     }
@@ -33,4 +41,17 @@ public final class PhysicsTestAccess {
     private static NativePhysicsKernel kernel(PhysicsFactory nativeFactory) {
         return (NativePhysicsKernel) ((SegmentPhysicsFactory) nativeFactory).kernel();
     }
+    //?} else {
+    /*public static PhysicsFactory nativeFactory() {
+        throw new UnsupportedOperationException("no FFM engine for this Minecraft version");
+    }
+
+    public static String[] nativeIsas(PhysicsFactory nativeFactory) {
+        throw new UnsupportedOperationException();
+    }
+
+    public static String forceNativeIsa(PhysicsFactory nativeFactory, String isa) {
+        throw new UnsupportedOperationException();
+    }
+    *///?}
 }

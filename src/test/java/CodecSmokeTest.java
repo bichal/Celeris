@@ -1,3 +1,4 @@
+//? if >=1.20.5 {
 import net.bichal.mods.celeris.core.memory.PacketPipeline;
 import net.bichal.mods.celeris.core.memory.ZstdCompressionCodecTestAccess;
 import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
@@ -105,3 +106,4 @@ class CodecSmokeTest {
         }
     }
 }
+//?}

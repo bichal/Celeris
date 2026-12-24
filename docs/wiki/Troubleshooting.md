@@ -76,7 +76,7 @@ No.
 Only if the mods they play need it.
 
 **Which Java do I need?**
-Java 21 for Minecraft 1.21.x. Java 25 for Minecraft 26.x.
+The one your version of Minecraft comes with: Java 17 up to 1.20.4, Java 21 up to 1.21.11, and Java 25 for 26.x.
 
 **Where do I report a bug?**
 On the [issues page](https://github.com/bichal/Celeris/issues). Include the Celeris lines from the log, and your Minecraft and loader versions.

@@ -1,7 +1,4 @@
-import net.bichal.mods.celeris.core.memory.backend.FfmMemoryBackend;
-import net.bichal.mods.celeris.core.memory.backend.HeapMemoryBackend;
 import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
-import net.bichal.mods.celeris.core.memory.backend.UnsafeMemoryBackend;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
@@ -32,7 +29,7 @@ class MemoryBackendTest {
     }
 
     private static Stream<DynamicTest> onEach(String name, Check check) {
-        return Stream.of(new HeapMemoryBackend(), new UnsafeMemoryBackend(), new FfmMemoryBackend())
+        return MemoryBackends.all().stream()
                 .map(backend -> DynamicTest.dynamicTest(name + ": " + backend.name(), () -> check.run(backend)));
     }
 

@@ -1,7 +1,7 @@
 ![Celeris](./docs/media/banner.png)
 
 <p align="center">
-<img src="https://img.shields.io/badge/Minecraft-1.21_--_26.3-3c8527?style=for-the-badge" alt="Minecraft 1.21 to 26.3">
+<img src="https://img.shields.io/badge/Minecraft-1.20_--_26.3-3c8527?style=for-the-badge" alt="Minecraft 1.20 to 26.3">
 <img src="https://img.shields.io/badge/NeoForge_and_Fabric-Client_and_Server-e8710a?style=for-the-badge" alt="NeoForge and Fabric, client and server">
 <img src="https://img.shields.io/badge/Type-Library-7c3aed?style=for-the-badge" alt="Library">
 </p>
@@ -73,9 +73,9 @@ is within about 3 % of the build before those checks (measured 2026-10-30). Meth
 
 ## 📦 Requirements
 
-- 🟩 **Minecraft:** 1.21 to 26.3. Download the file made for your version.
-- 🔶 **Loader:** NeoForge or Fabric (with [Fabric API](https://modrinth.com/mod/fabric-api)), on the client and on the server.
-- ☕ **Java:** 21 for 1.21.x, 25 for 26.x.
+- 🟩 **Minecraft:** 1.20 to 26.3. Download the file made for your version.
+- 🔶 **Loader:** NeoForge or Fabric (with [Fabric API](https://modrinth.com/mod/fabric-api)), and Forge on 1.20 and 1.20.1, on the client and on the server.
+- ☕ **Java:** 17 up to 1.20.4, 21 up to 1.21.11, 25 for 26.x.
 
 ## ⚙️ Settings
 

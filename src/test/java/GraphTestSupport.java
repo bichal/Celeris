@@ -110,14 +110,13 @@ final class GraphTestSupport {
      */
     static void assertStopsAllocating(Runnable tick) {
         var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        long thread = Thread.currentThread().threadId();
         for (int i = 0; i < 12_000; i++) tick.run();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         long perTick;
         do {
-            long before = threads.getThreadAllocatedBytes(thread);
+            long before = threads.getCurrentThreadAllocatedBytes();
             for (int i = 0; i < 1000; i++) tick.run();
-            perTick = (threads.getThreadAllocatedBytes(thread) - before) / 1000;
+            perTick = (threads.getCurrentThreadAllocatedBytes() - before) / 1000;
         } while (perTick >= 64 && System.nanoTime() < deadline);
         assertTrue(perTick < 64, "a tick still allocated " + perTick + " bytes");
     }

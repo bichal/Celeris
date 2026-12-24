@@ -81,8 +81,8 @@ class RingBufferBenchmarkTest {
         }
         Collections.sort(opsPerSec);
 
-        long min = opsPerSec.getFirst();
-        long max = opsPerSec.getLast();
+        long min = opsPerSec.get(0);
+        long max = opsPerSec.get(opsPerSec.size() - 1);
         long median = opsPerSec.get(opsPerSec.size() / 2);
 
         return new Result(label, median, min, max);

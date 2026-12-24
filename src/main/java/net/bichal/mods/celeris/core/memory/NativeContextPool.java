@@ -94,7 +94,7 @@ final class NativeContextPool {
     }
 
     private static int home() {
-        // Fibonacci hashing spreads sequential thread ids across slots.
-        return (int) ((Thread.currentThread().threadId() * 0x9E3779B97F4A7C15L) >>> 40);
+        // Fibonacci hashing: a thread always starts at the same slot, and few start at the same one.
+        return (int) ((System.identityHashCode(Thread.currentThread()) * 0x9E3779B97F4A7C15L) >>> 40);
     }
 }

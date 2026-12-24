@@ -57,7 +57,8 @@ class AtomicFilesTest {
     @Test
     void threadsDoNotShareTheTemporaryFile() throws Exception {
         Path file = dir.resolve("contended");
-        try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+        ExecutorService threads = Executors.newFixedThreadPool(8);
+        try {
             List<Callable<Void>> writes = new ArrayList<>();
             for (int i = 0; i < 400; i++) {
                 byte[] content = new byte[50_000];
@@ -70,6 +71,8 @@ class AtomicFilesTest {
             for (Future<Void> write : threads.invokeAll(writes)) {
                 write.get();
             }
+        } finally {
+            threads.shutdown();
         }
         byte[] last = Files.readAllBytes(file);
         assertEquals(50_000, last.length);

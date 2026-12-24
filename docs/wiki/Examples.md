@@ -85,6 +85,8 @@ public record MapPayload(int mapId, CompressedPayload tiles) implements CustomPa
 }
 ```
 
+Minecraft has no such codecs up to 1.20.4: there the payload calls `tiles.write(buf)` and `CompressedPayload.read(buf)`.
+
 Notes:
 
 - Data shorter than 256 bytes is kept as it is, because compressing it would not make it smaller.

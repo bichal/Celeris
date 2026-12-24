@@ -1,3 +1,4 @@
+//? if >=1.20.5 {
 package net.bichal.mods.celeris.core.memory;
 
 /**
@@ -12,3 +13,4 @@ public final class ZstdCompressionCodecTestAccess {
         return new ZstdCompressionCodec(new ZstdFfmBinding());
     }
 }
+//?}

@@ -6,9 +6,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 //? if neoforge {
 import net.bichal.mods.celeris.config.CelerisConfig;
-import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 //?}
+//? if neoforge && >=1.20.5
+import net.neoforged.fml.ModContainer;
+//? if neoforge && <1.20.5
+//import net.neoforged.fml.ModLoadingContext;
 
 /**
  * Mod entry point on NeoForge (on Fabric: {@code CelerisFabric}). Triggers
@@ -25,13 +28,28 @@ public final class Celeris {
     public static final String MOD_ID = "celeris";
     private static final Logger LOGGER = LoggerFactory.getLogger(Celeris.class);
 
-    //? if neoforge {
+    //? if neoforge && >=1.20.5 {
     public Celeris(ModContainer modContainer) {
         modContainer.registerConfig(CelerisConfig.type(), CelerisConfig.SPEC);
         CelerisConfig.install();
         start();
+        //? if <1.21 {
+        /*if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+            CelerisClient.register(modContainer);
+        }
+        *///?}
     }
     //?}
+    //? if neoforge && <1.20.5 {
+    /*public Celeris() {
+        ModLoadingContext.get().registerConfig(CelerisConfig.type(), CelerisConfig.SPEC);
+        CelerisConfig.install();
+        start();
+        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
+            CelerisClient.register();
+        }
+    }
+    *///?}
 
     /**
      * Selects the memory backend once, at startup, and logs it. Both loaders call it. The compression codec is not

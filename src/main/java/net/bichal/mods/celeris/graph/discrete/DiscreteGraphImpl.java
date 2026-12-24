@@ -100,7 +100,7 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
             return;
         }
         int oldLevel = nodes.signalLevel(idx);
-        int newLevel = Math.clamp(level, 0, 15);
+        int newLevel = Math.max(0, Math.min(level, 15));
         nodes.setSource(idx, true);
         nodes.setSignalLevel(idx, newLevel);
         dirtyQueue.markDirty(idx);
