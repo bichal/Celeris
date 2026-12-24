@@ -1,0 +1,96 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "net.bichal.mods",
+    "module": "celeris-1.21.1-fabric",
+    "version": "0.4.5-beta.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.8.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "celeris-1.21.1-fabric-0.4.5-beta.1.jar",
+          "url": "celeris-1.21.1-fabric-0.4.5-beta.1.jar",
+          "size": 2538704,
+          "sha512": "180b536de46d1b64caad54ca551621425237d883893c8272d3edc9dfe4797a05c46fcc4946e31a8aebfbd7d6a111d821aa12fcde6f1bd7786f6535c1c7c04c79",
+          "sha256": "38259b73551a76afadbceb7b5ec0ef08e55e79fde571248344933a47317a42b6",
+          "sha1": "303e5abd751cdba05cbc336f704c5ab5e99eb634",
+          "md5": "c5fabad3c3f1620f10b2c95e1925f599"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "net.fabricmc",
+          "module": "fabric-loader",
+          "version": {
+            "requires": "0.19.5"
+          }
+        },
+        {
+          "group": "net.fabricmc.fabric-api",
+          "module": "fabric-api",
+          "version": {
+            "requires": "0.116.17+1.21.1"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "celeris-1.21.1-fabric-0.4.5-beta.1.jar",
+          "url": "celeris-1.21.1-fabric-0.4.5-beta.1.jar",
+          "size": 2538704,
+          "sha512": "180b536de46d1b64caad54ca551621425237d883893c8272d3edc9dfe4797a05c46fcc4946e31a8aebfbd7d6a111d821aa12fcde6f1bd7786f6535c1c7c04c79",
+          "sha256": "38259b73551a76afadbceb7b5ec0ef08e55e79fde571248344933a47317a42b6",
+          "sha1": "303e5abd751cdba05cbc336f704c5ab5e99eb634",
+          "md5": "c5fabad3c3f1620f10b2c95e1925f599"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "celeris-1.21.1-fabric-0.4.5-beta.1-sources.jar",
+          "url": "celeris-1.21.1-fabric-0.4.5-beta.1-sources.jar",
+          "size": 258489,
+          "sha512": "c3f84f11f8f527b2fc57dd49e4df94875d746bd9d38050d7d74efb962c9d8a26deb5c9bd251d1481c1c39444bf2b1ed5e3ea8149be83da7659f17461befabe72",
+          "sha256": "a62464a449e5eb38ea1fbf62d9074184c085b81433318f6fcb25b7f4eb03f0f9",
+          "sha1": "cd16c2b5d78e111a0aa964e2ef1aad6fb09c0fb9",
+          "md5": "0408683d079fa6c8bb75f4314c056087"
+        }
+      ]
+    }
+  ]
+}
