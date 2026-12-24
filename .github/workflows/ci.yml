@@ -47,7 +47,7 @@ concurrency:
 
 jobs:
   mod:
-    uses: bichal/BichalBuildLogic/.github/workflows/mod-ci.yml@e5546d2099acc8c6b6ca608e02630ed6eab143cc # bichal-build-logic main, 2026-12-24 (no release tags yet)
+    uses: bichal/BichalBuildLogic/.github/workflows/mod-ci.yml@2508eee1d159b92031643146135c1abdc89a7a8b # bichal-build-logic main, 2026-12-24 (no release tags yet)
     permissions:
       contents: write
     with:
