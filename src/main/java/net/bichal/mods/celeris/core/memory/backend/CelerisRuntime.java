@@ -116,17 +116,26 @@ public final class CelerisRuntime {
 
     /**
      * Instantiates a backend and performs one real allocate / write / read / free through it. That
-     * <em>same</em> instance becomes the JVM-wide backend.
+     * <em>same</em> instance becomes the JVM-wide backend; one that fails is closed, with what it allocated.
      */
     private static MemoryBackend probe(String className) throws ReflectiveOperationException {
         MemoryBackend candidate = (MemoryBackend) Class.forName(className).getDeclaredConstructor().newInstance();
-        long h = candidate.allocate(Long.BYTES, Long.BYTES);
-        candidate.setLongRelease(h, 0, 0x5EEDL);
-        long back = candidate.getLongAcquire(h, 0);
-        candidate.free(h);
-        if (back != 0x5EEDL) {
-            throw new IllegalStateException("Probe round-trip mismatch: " + back);
+        try {
+            long h = candidate.allocate(Long.BYTES, Long.BYTES);
+            candidate.setLongRelease(h, 0, 0x5EEDL);
+            long back = candidate.getLongAcquire(h, 0);
+            candidate.free(h);
+            if (back != 0x5EEDL) {
+                throw new IllegalStateException("Probe round-trip mismatch: " + back);
+            }
+            return candidate;
+        } catch (Throwable t) {
+            try {
+                candidate.close();
+            } catch (Throwable closing) {
+                t.addSuppressed(closing);
+            }
+            throw t;
         }
-        return candidate;
     }
 }
