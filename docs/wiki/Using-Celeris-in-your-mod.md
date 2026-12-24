@@ -47,24 +47,12 @@ For Fabric, add `"celeris": ">=VERSION"` to the `depends` section of `fabric.mod
 Use the oldest Celeris version your mod was tested with, and at least 0.3.2 if it calls `CelerisPhysics.allowNative`:
 that is the first version whose native parts load.
 
-### Or put it inside your jar
+### When a player does not have it
 
-Then players have nothing else to install. If several mods have it inside, the loader takes the newest one. Keep the
-dependency above: the Celeris inside your jar meets it.
-
-```kotlin
-dependencies {
-    jarJar("net.bichal.mods:celeris-1.21.1:VERSION")          // NeoForge, with ModDevGradle
-    include("net.bichal.mods:celeris-1.21.1-fabric:VERSION")  // Fabric, with Loom
-}
-```
-
-If a player has Celeris in the `mods` folder too, Fabric takes the newest, but NeoForge always takes that one. When it is
-older than your `versionRange` the game stops at its error screen, which shows the `reason` of the dependency:
-
-```toml
-reason = "Celeris comes inside this mod, but there is an older one in your mods folder: delete it"
-```
+The loader stops the game and asks for it. Players find every version, betas included, in the
+[releases](https://github.com/bichal/Celeris/releases). A mod built with
+[bichal-build-logic](https://github.com/bichal/BichalBuildLogic/blob/main/docs/wiki/Using-it-in-a-mod.md#offer-to-download-it)
+can offer to download it from its own window instead, with `offer_download = true`.
 
 Celeris is AGPL-3.0-only: read its [license](https://github.com/bichal/Celeris#license) before you distribute it. The
 build for 1.21.10 also runs on Minecraft 1.21.5 and 1.21.6, for mods whose jar starts there.
