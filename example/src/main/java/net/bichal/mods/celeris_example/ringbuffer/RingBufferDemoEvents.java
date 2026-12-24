@@ -3,10 +3,10 @@ package net.bichal.mods.celeris_example.ringbuffer;
 import net.bichal.mods.celeris_example.CelerisExample;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** Drains {@link RingBufferDemo} once per server tick and shuts it down cleanly on server stop. */
+/** Drains {@link RingBufferDemo} once per server tick, and closes it with the server. */
 @SuppressWarnings("removal") // Compatibility for 1.21
 @EventBusSubscriber(modid = CelerisExample.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
 public final class RingBufferDemoEvents {
@@ -16,11 +16,11 @@ public final class RingBufferDemoEvents {
 
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
-        RingBufferDemo.drainTick();
+        RingBufferDemo.tickIfPresent();
     }
 
     @SubscribeEvent
-    public static void onServerStopping(ServerStoppingEvent event) {
-        RingBufferDemo.shutdown();
+    public static void onServerStopped(ServerStoppedEvent event) {
+        RingBufferDemo.unload();
     }
 }

@@ -1,79 +1,93 @@
 package net.bichal.mods.celeris_example.ringbuffer;
 
-
 import net.bichal.mods.celeris.core.concurrency.MpscRingBuffer;
-import net.bichal.mods.celeris.core.memory.MemoryBus;
 import net.bichal.mods.celeris.framework.async.AsyncResultQueue;
-import net.bichal.mods.celeris_example.memorybank.MemoryBankBlockEntity;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.TimeUnit;
 
 /**
- * A real, working demo of {@link MpscRingBuffer} used directly -- raw
- * {@code long} values, no wrapper object, no {@link AsyncResultQueue} in between.
- * {@link #fireBurst} publishes from {@value #PRODUCER_COUNT} genuinely
- * separate threads at once (the actual multi-producer case this class is
- * built for), and {@link #drainTick} -- called from exactly one thread,
- * the server tick thread -- is the single consumer the "MPSC" contract
- * requires. Calling drain from more than one thread is undefined behavior
- * for this class; that's the trade this buffer makes for its speed.
+ * {@link MpscRingBuffer} used directly: raw {@code long} values, no wrapper
+ * object, no {@link AsyncResultQueue} in between. {@link #fireBurst} publishes
+ * from {@value #PRODUCER_COUNT} threads at once (the multi-producer case this
+ * class is built for), and {@link #drainTick}, called from the server thread
+ * only, is the single consumer the "MPSC" contract requires. Draining from more
+ * than one thread is undefined behavior: that is the trade it makes for its speed.
  *
- * <p>Unlike {@link MemoryBus}, {@link
- * MpscRingBuffer#close()} is safe to call directly here -- it only frees
- * this ring's own two allocations, not the shared backend.
- * See {@link MemoryBankBlockEntity}'s javadoc for the contrasting
- * case where that isn't true.
+ * <p>One of these lives as long as a server does. The game can start another
+ * one later in the same JVM (a second singleplayer world), so nothing here is
+ * created once and for all.
  */
-public final class RingBufferDemo {
+public final class RingBufferDemo implements AutoCloseable {
 
     private static final int RING_CAPACITY = 1 << 8;
-    private static final int PRODUCER_COUNT = 8;
+    static final int PRODUCER_COUNT = 8;
     private static final int MAX_DRAIN_PER_TICK = 64;
 
-    private static final MpscRingBuffer RING = new MpscRingBuffer(RING_CAPACITY, Long.BYTES);
-    private static final ExecutorService PRODUCERS = Executors.newFixedThreadPool(PRODUCER_COUNT);
-    private static final AtomicLong RUNNING_TOTAL = new AtomicLong();
-    private static final long[] DRAIN_SCRATCH = new long[MAX_DRAIN_PER_TICK];
+    /** That of the server that is running, from the first burst on. Server thread only. */
+    private static RingBufferDemo current;
 
-    private RingBufferDemo() {
+    private final MpscRingBuffer ring = new MpscRingBuffer(RING_CAPACITY, Long.BYTES);
+    private final ExecutorService producers = Executors.newFixedThreadPool(PRODUCER_COUNT);
+    private final long[] drainScratch = new long[MAX_DRAIN_PER_TICK];
+    private long total;
+
+    static RingBufferDemo current() {
+        if (current == null) {
+            current = new RingBufferDemo();
+        }
+        return current;
     }
 
-    /** Submits {@value #PRODUCER_COUNT} publishes to a real thread pool -- these genuinely race with each other and with {@link #drainTick}. */
-    public static void fireBurst() {
+    static void tickIfPresent() {
+        if (current != null) {
+            current.drainTick();
+        }
+    }
+
+    static void unload() {
+        if (current != null) {
+            current.close();
+            current = null;
+        }
+    }
+
+    /** Submits {@value #PRODUCER_COUNT} publishes to the thread pool, which race with each other and with {@link #drainTick}. */
+    public void fireBurst() {
         for (int i = 1; i <= PRODUCER_COUNT; i++) {
             long value = i;
-            PRODUCERS.submit(() -> {
-                if (!RING.tryPublish(value)) {
-                    // Ring full -- the tick-thread consumer is falling behind
-                    // the producers. This demo just drops it; a real mod
-                    // would log once (not per-drop) or apply backpressure.
-                }
-            });
+            // Full means that the consumer is falling behind: the value is dropped. A mod that cannot
+            // lose any keeps the ones refused and offers them again.
+            producers.execute(() -> ring.tryPublish(value));
         }
     }
 
-    /** Call once per server tick, from the tick thread only. Returns the sum drained this call, for display. */
-    public static long drainTick() {
-        int drained = RING.tryConsumeBatch(DRAIN_SCRATCH, 0, MAX_DRAIN_PER_TICK);
-        long sum = 0L;
+    /** Takes what arrived, at most {@value #MAX_DRAIN_PER_TICK} values. Once per tick, from the server thread. */
+    public void drainTick() {
+        int drained = ring.tryConsumeBatch(drainScratch, 0, MAX_DRAIN_PER_TICK);
         for (int i = 0; i < drained; i++) {
-            sum += DRAIN_SCRATCH[i];
+            total += drainScratch[i];
         }
-        if (drained > 0) {
-            RUNNING_TOTAL.addAndGet(sum);
-        }
-        return sum;
     }
 
-    public static long runningTotal() {
-        return RUNNING_TOTAL.get();
+    /** The sum of everything drained so far. */
+    public long total() {
+        return total;
     }
 
-    /** Called from {@link RingBufferDemoEvents} on server stop -- shuts down the producer pool and frees the ring's off-heap allocation. */
-    public static void shutdown() {
-        PRODUCERS.shutdown();
-        RING.close();
+    /** The producers have to be done before the memory they write to is freed. */
+    @Override
+    public void close() {
+        producers.shutdown();
+        boolean done = false;
+        try {
+            done = producers.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (done) {
+            ring.close();
+        }
     }
 }

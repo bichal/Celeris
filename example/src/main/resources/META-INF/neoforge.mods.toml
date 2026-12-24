@@ -1,25 +1,25 @@
 modLoader = "javafml"
-loaderVersion = "[4,)"
-license = "AGPLv3"
-issueTrackerURL = ""
+loaderVersion = "${loader_version_range}"
+license = "${mod_license}"
+issueTrackerURL = "${mod_issues}"
 
 [[mods]]
 modId = "celeris_example"
-version = "0.1.0"
-displayName = "Celeris Example"
-authors = "Bichal"
-description = '''Example content demonstrating Celeris's framework APIs (async work queues, SIMD, off-heap memory) via playable content.'''
+version = "${mod_version}"
+displayName = "${mod_name} Example"
+authors = "${mod_authors}"
+description = '''Example content demonstrating Celeris's framework APIs (networks of blocks, SIMD, off-heap memory, compression) via playable content.'''
 
 [[dependencies."celeris_example"]]
 modId = "celeris"
 type = "required"
-versionRange = "[0.1.0,)"
+versionRange = "[${mod_version},)"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies."celeris_example"]]
 modId = "neoforge"
 type = "required"
-versionRange = "[4,)"
+versionRange = "${neo_version_range}"
 ordering = "NONE"
 side = "BOTH"

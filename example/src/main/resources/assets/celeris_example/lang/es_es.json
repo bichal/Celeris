@@ -1,4 +1,5 @@
 {
+	"itemGroup.celeris_example.tab": "Ejemplos de Celeris",
 	"menu.title.celeris_example.compressor": "Compresor",
 	"block.celeris_example.compressor": "Compresor",
 	"block.celeris_example.wire": "Cable de Señal",

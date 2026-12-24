@@ -92,11 +92,14 @@ public final class WireNetworkManager implements AutoCloseable {
         graph.updateConnections(id, connections);
     }
 
-    /** Right-click behavior: flips a wire between an off source (0) and a full source (15). */
+    /** Right-click behavior: makes a wire a full source (15), or an ordinary wire again. */
     public void toggleSource(BlockPos pos) {
         NodeId id = NodeIdCodec.of(pos.asLong());
-        int current = graph.signalLevelAt(id);
-        graph.setSourceLevel(id, current > 0 ? 0 : SOURCE_LEVEL);
+        if (graph.isSource(id)) {
+            graph.clearSource(id);
+        } else {
+            graph.setSourceLevel(id, SOURCE_LEVEL);
+        }
     }
 
     private void tick() {

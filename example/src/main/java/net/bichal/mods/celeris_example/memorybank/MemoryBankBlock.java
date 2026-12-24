@@ -9,17 +9,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * Right-click to increment an off-heap counter (see {@link MemoryBankBlockEntity})
- * and see it in chat. Break it and place a new one where it was (or reload
- * the world) -- the count survives, round-tripped through NBT on top of
- * {@link MemoryBus}.
+ * and see it in chat. Reload the world and the count is still there,
+ * round-tripped through NBT on top of {@link MemoryBus}; breaking the block
+ * loses it.
  */
 public final class MemoryBankBlock extends BaseEntityBlock {
 

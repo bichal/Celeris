@@ -1,17 +1,27 @@
 package net.bichal.mods.celeris_example.lightwave;
 
-
 import net.bichal.mods.celeris.api.simd.VectorOperations;
 
 import java.util.Arrays;
 
 /**
  * Vectorized wave-front step for block-light inside a 16³ section.
- * See docs/simd-lightwave.md for why only the neighbor-evaluation is SIMD-friendly.
+ * Comparing every cell of the section with the light that reaches it is one
+ * pass over whole arrays, which is what SIMD is good at; following the light from
+ * cell to cell is not, and stays with the caller.
  */
 public final class LightWaveStep {
     public static final int VOLUME = 16 * 16 * 16;
+    private static final float[] ONES = new float[VOLUME];
 
+    static {
+        Arrays.fill(ONES, 1.0f);
+    }
+
+    private LightWaveStep() {
+    }
+
+    /** One step of the wave: the cells that the light in {@code front} brightens, and their new level. Returns how many. */
     public static int step(float[] front, float[] current, boolean[] opaque,
                            float[] outNext, boolean[] outAdvanced) {
         int n = VOLUME;
@@ -31,8 +41,4 @@ public final class LightWaveStep {
         }
         return count;
     }
-
-    private static final float[] ONES = Arrays.copyOf(
-            new float[VOLUME], VOLUME);
-    static { Arrays.fill(ONES, 1.0f); }
 }

@@ -19,18 +19,14 @@ import java.lang.ref.Cleaner;
  * and this object is garbage collected without {@link #setRemoved()} ever
  * being called.
  *
- * <p><b>Important:</b> {@link #BUS} is shared by every memory bank on the
- * server -- it's backed by {@link CelerisRuntime#backend()},
- * the same JVM-wide backend everything else in Celeris uses.
- * {@code MemoryBus.close()} frees <em>that whole backend</em>, not just
- * this bus's channels -- calling it here would break every other Celeris
- * subsystem in the game. This class only ever calls
- * {@link MemoryBus#closeChannel}, never
- * {@code close()}.
+ * <p>{@link #BUS} is shared by every memory bank of the JVM, so one of them only
+ * closes its own channel ({@link MemoryBus#closeChannel}). {@link MemoryBus#close()}
+ * would free the channels of all of them, though nothing else of Celeris: the
+ * memory itself comes from {@link CelerisRuntime#backend()}, which stays open.
  */
 public final class MemoryBankBlockEntity extends BlockEntity {
 
-    /** Shared by every memory bank in the JVM -- see the class javadoc for why this must never have {@code close()} called on it. */
+    /** Shared by every memory bank in the JVM, so it is never closed. */
     static final MemoryBus BUS = new MemoryBus();
 
     private static final Cleaner CLEANER = Cleaner.create();

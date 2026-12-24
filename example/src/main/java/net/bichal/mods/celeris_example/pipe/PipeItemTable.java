@@ -46,10 +46,6 @@ final class PipeItemTable {
         return stack;
     }
 
-    boolean hasChanges() {
-        return !defined.isEmpty() || !released.isEmpty();
-    }
-
     /** Handles introduced since the last flush, and the registry id of their item. */
     int[] definedHandles() {
         return defined.toIntArray();

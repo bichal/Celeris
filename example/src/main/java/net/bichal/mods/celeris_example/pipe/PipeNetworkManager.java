@@ -1,5 +1,8 @@
 package net.bichal.mods.celeris_example.pipe;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.bichal.mods.celeris.api.transit.TransitDelta;
 import net.bichal.mods.celeris.core.topology.*;
 import net.bichal.mods.celeris.graph.segmented.GraphSegment;
@@ -10,9 +13,6 @@ import net.bichal.mods.celeris.network.PayloadCompression;
 import net.bichal.mods.celeris.network.TransitDeltaPackets;
 import net.bichal.mods.celeris.pipeline.transit.*;
 import net.bichal.mods.celeris_example.pipe.net.PipePayload;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -43,7 +43,7 @@ import java.util.Map;
  *   <li><b>Network:</b> {@link TransitDeltaRecorder} turns the solver's events
  *       into compact {@link TransitDelta} messages, sent only when something
  *       changes; {@link PipeSyncMessage} carries the segment shapes and which
- *       handle is which item.</li>
+ *       handle is which item, and every {@link #CLOCK_TICKS} ticks the time.</li>
  *   <li><b>Client:</b> {@code PipeClientState} + {@code PipeRenderer} compute each
  *       item's position every frame from the last news, with no per-tick data.</li>
  * </ul>
@@ -55,8 +55,8 @@ public final class PipeNetworkManager implements AutoCloseable {
 
     private static final Map<ResourceKey<Level>, PipeNetworkManager> INSTANCES = new HashMap<>();
 
-    /** Segments per message when a lot of the network has to be described at once. */
-    private static final int POSITIONS_PER_MESSAGE = 100_000;
+    /** How often a dimension with travelling items tells its players the time, so that theirs does not drift. */
+    public static final int CLOCK_TICKS = 10;
 
     public static PipeNetworkManager forLevel(ServerLevel level) {
         return INSTANCES.computeIfAbsent(level.dimension(), ignoredKey -> new PipeNetworkManager(level));
@@ -82,8 +82,8 @@ public final class PipeNetworkManager implements AutoCloseable {
         if (manager != null) {
             manager.snapshot(player);
         } else {
-            send(player, new PipeSyncMessage(true, 0L, new int[0], new int[0], new int[0],
-                    new long[0], new long[0][], new long[0]).toBytes(), false);
+            sendSync(player, new PipeSyncMessage(true, 0L, new int[0], new int[0], new int[0],
+                    new long[0], new long[0][], new long[0]));
         }
     }
 
@@ -262,14 +262,12 @@ public final class PipeNetworkManager implements AutoCloseable {
 
     // --- network -------------------------------------------------------------------------
 
-    /** Sends what changed this tick: item definitions and segment shapes first, then the movements. */
+    /** Sends what changed this tick, if anything did: item definitions and segment shapes first, then the movements. */
     private void broadcast() {
         long tick = solver.tickCount();
         recorder.drain(tick);
-        boolean news = items.hasChanges() || !createdIds.isEmpty() || !removedIds.isEmpty()
-                || !pendingDeltas.isEmpty() || solver.liveItems() > 0;
         List<ServerPlayer> players = level.players();
-        if (news && !players.isEmpty()) {
+        if (!players.isEmpty()) {
             LongArrayList created = new LongArrayList();
             LongOpenHashSet createdSet = new LongOpenHashSet(createdIds);
             for (long id : createdIds) {
@@ -283,11 +281,12 @@ public final class PipeNetworkManager implements AutoCloseable {
                     removed.add(id);
                 }
             }
-            List<byte[]> syncs = syncMessages(false, tick, items.definedHandles(), items.definedItems(),
-                    items.releasedHandles(), created, removed);
+            PipeSyncMessage sync = new PipeSyncMessage(false, tick, items.definedHandles(), items.definedItems(),
+                    items.releasedHandles(), created.toLongArray(), shapesOf(created), removed.toLongArray());
+            boolean clock = solver.liveItems() > 0 && tick % CLOCK_TICKS == 0;
             for (ServerPlayer player : players) {
-                for (byte[] message : syncs) {
-                    send(player, message, false);
+                if (clock || !sync.isEmpty()) {
+                    sendSync(player, sync);
                 }
                 for (byte[] delta : pendingDeltas) {
                     send(player, delta, true);
@@ -309,9 +308,8 @@ public final class PipeNetworkManager implements AutoCloseable {
             itemIds[i] = items.itemIdOf(handles[i]);
         }
         LongArrayList all = new LongArrayList(shapes.keySet());
-        for (byte[] message : syncMessages(true, tick, handles, itemIds, new int[0], all, new LongArrayList())) {
-            send(player, message, false);
-        }
+        sendSync(player, new PipeSyncMessage(true, tick, handles, itemIds, new int[0],
+                all.toLongArray(), shapesOf(all), new long[0]));
 
         TransitDelta.Writer writer = new TransitDelta.Writer();
         writer.reset(tick);
@@ -336,30 +334,18 @@ public final class PipeNetworkManager implements AutoCloseable {
         }
     }
 
-    /** Splits the segment shapes over as many messages as the size limit needs; everything else goes in the first. */
-    private List<byte[]> syncMessages(boolean reset, long tick, int[] defHandles, int[] defItems, int[] released,
-                                      LongArrayList created, LongArrayList removed) {
-        List<byte[]> out = new ArrayList<>();
-        int from = 0;
-        boolean first = true;
-        do {
-            LongArrayList ids = new LongArrayList();
-            List<long[]> shapesInMessage = new ArrayList<>();
-            int positions = 0;
-            while (from < created.size() && positions < POSITIONS_PER_MESSAGE) {
-                long[] shape = shapes.get(created.getLong(from));
-                ids.add(created.getLong(from++));
-                shapesInMessage.add(shape);
-                positions += shape.length;
-            }
-            PipeSyncMessage message = new PipeSyncMessage(first && reset, tick,
-                    first ? defHandles : new int[0], first ? defItems : new int[0], first ? released : new int[0],
-                    ids.toLongArray(), shapesInMessage.toArray(new long[0][]),
-                    first ? removed.toLongArray() : new long[0]);
-            out.add(message.toBytes());
-            first = false;
-        } while (from < created.size());
-        return out;
+    private long[][] shapesOf(LongArrayList ids) {
+        long[][] result = new long[ids.size()][];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = shapes.get(ids.getLong(i));
+        }
+        return result;
+    }
+
+    private static void sendSync(ServerPlayer player, PipeSyncMessage sync) {
+        for (PipeSyncMessage message : sync.split()) {
+            send(player, message.toBytes(), false);
+        }
     }
 
     private static void send(ServerPlayer player, byte[] message, boolean delta) {

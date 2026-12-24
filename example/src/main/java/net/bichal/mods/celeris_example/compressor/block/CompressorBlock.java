@@ -4,7 +4,9 @@ import com.mojang.serialization.MapCodec;
 import net.bichal.mods.celeris_example.compressor.menu.CompressorMenu;
 import net.bichal.mods.celeris_example.compressor.registry.CompressorBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleMenuProvider;
@@ -68,23 +70,20 @@ public final class CompressorBlock extends BaseEntityBlock {
         if (!(level.getBlockEntity(pos) instanceof CompressorBlockEntity be)) return null;
         return new SimpleMenuProvider(
                 (id, inv, ignored) -> new CompressorMenu(
-                        id, inv, be,
+                        id, inv, be.inventory(), be::progress,
                         ContainerLevelAccess.create(level, pos)),
-                net.minecraft.network.chat.Component.translatable("menu.title.celeris_example.compressor")
+                Component.translatable("menu.title.celeris_example.compressor")
         );
-    }
-
-    @Override
-    public void onPlace(@NotNull BlockState state, @NotNull Level level,
-                        @NotNull BlockPos pos, @NotNull BlockState old, boolean piston) {
-        super.onPlace(state, level, pos, old, piston);
-        level.invalidateCapabilities(pos);
     }
 
     @Override
     public void onRemove(@NotNull BlockState state, @NotNull Level level,
                          @NotNull BlockPos pos, @NotNull BlockState next, boolean piston) {
+        if (!state.is(next.getBlock()) && level.getBlockEntity(pos) instanceof CompressorBlockEntity be) {
+            for (int slot = 0; slot < CompressorInventory.SLOTS; slot++) {
+                Containers.dropItemStack(level, pos.getX(), pos.getY(), pos.getZ(), be.inventory().getStackInSlot(slot));
+            }
+        }
         super.onRemove(state, level, pos, next, piston);
-        level.invalidateCapabilities(pos);
     }
 }

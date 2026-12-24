@@ -21,10 +21,11 @@ public final class RingBufferDemoBlock extends Block {
     public @NotNull InteractionResult useWithoutItem(@NotNull BlockState state, Level level, @NotNull BlockPos pos,
                                                        @NotNull Player player, @NotNull BlockHitResult hit) {
         if (!level.isClientSide) {
-            RingBufferDemo.fireBurst();
+            RingBufferDemo demo = RingBufferDemo.current();
+            demo.fireBurst();
             player.displayClientMessage(Component.literal(
-                    "Celeris MpscRingBuffer: fired 8 concurrent publishes. Running total drained so far: "
-                            + RingBufferDemo.runningTotal()), true);
+                    "Celeris MpscRingBuffer: fired " + RingBufferDemo.PRODUCER_COUNT
+                            + " concurrent publishes. Running total drained so far: " + demo.total()), true);
         }
         return InteractionResult.SUCCESS;
     }

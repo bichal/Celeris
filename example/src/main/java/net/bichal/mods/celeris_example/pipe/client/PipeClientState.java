@@ -1,12 +1,13 @@
 package net.bichal.mods.celeris_example.pipe.client;
 
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.bichal.mods.celeris.api.transit.ClientItemTable;
 import net.bichal.mods.celeris.network.PayloadCompression;
 import net.bichal.mods.celeris.network.TransitDeltaPackets;
+import net.bichal.mods.celeris_example.pipe.PipeNetworkManager;
 import net.bichal.mods.celeris_example.pipe.PipeSyncMessage;
 import net.bichal.mods.celeris_example.pipe.net.PipePayload;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /**
  * Everything the client knows about the items in the pipes: no entity per
@@ -18,8 +19,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 public final class PipeClientState {
 
     private static final double NANOS_PER_TICK = 50_000_000d;
-    /** Items keep moving this long without news from the server, then hold still. */
-    private static final double MAX_EXTRAPOLATION_TICKS = 3d;
+    /** Items keep moving this long without news from the server, then hold still. It tells the time more often than that. */
+    private static final double MAX_EXTRAPOLATION_TICKS = PipeNetworkManager.CLOCK_TICKS + 3d;
 
     public static final ClientItemTable ITEMS = new ClientItemTable();
     public static final Long2ObjectOpenHashMap<long[]> SEGMENTS = new Long2ObjectOpenHashMap<>();
@@ -72,7 +73,6 @@ public final class PipeClientState {
     }
 
     public static void clear() {
-        // A new table: ClientItemTable has no reset, and a reset is rare.
         ITEMS.clear();
         SEGMENTS.clear();
         ITEM_OF_HANDLE.clear();

@@ -92,8 +92,8 @@ mod_menu = true
 # name is built (e.g. 0.1.0-1.21.(0-6)); minecraft_version_range must cover
 # exactly the same versions.
 # Versions: bichal-build-logic's "bichal" profile (1.21.1, 1.21.10, 1.21.11,
-# 26.1; Minecraft/NeoForge builds in its common TOML). branches: extra projects
-# built per version too (example/, against Celeris).
+# 26.1; Minecraft/NeoForge builds in its common TOML). branches: extra projects,
+# built against vcs_version (example/, against Celeris).
 # `bichal compat` (Mods workflow, action compat): each build's jar on the other
 # versions in its game_versions, as a smoke test on a NeoForge dedicated server
 # (starts with the jar, stops cleanly).

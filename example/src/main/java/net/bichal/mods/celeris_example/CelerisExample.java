@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Each block demonstrates one Celeris capability end-to-end:
  * <ul>
- *   <li>{@code compressor} -- async work via {@code AsyncResultQueue}</li>
+ *   <li>{@code compressor} -- {@code IdleTickFilter} and {@code ProgressSimulator}: a machine that costs nothing while it has no work</li>
  *   <li>{@code wire} -- {@code DiscreteGraph} + {@code EventDrivenPipelineSolver}</li>
  *   <li>{@code pipe} -- {@code SegmentedGraph} + {@code TransitSolver}: items travelling in pipes, drawn without entities</li>
  *   <li>{@code memory_bank} -- {@code MemoryBus} off-heap state with real NBT persistence</li>

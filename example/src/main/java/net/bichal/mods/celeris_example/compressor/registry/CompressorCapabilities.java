@@ -9,7 +9,7 @@ public class CompressorCapabilities {
         event.registerBlockEntity(
                 Capabilities.ItemHandler.BLOCK,
                 CompressorBlockEntities.COMPRESSOR.get(),
-                (blockEntity, ignoredSide) -> blockEntity.getItemHandler()
+                (blockEntity, ignoredSide) -> blockEntity.inventory()
         );
     }
 }

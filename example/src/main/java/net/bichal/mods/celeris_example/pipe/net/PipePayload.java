@@ -1,8 +1,8 @@
 package net.bichal.mods.celeris_example.pipe.net;
 
+import io.netty.buffer.ByteBuf;
 import net.bichal.mods.celeris.network.CompressedPayload;
 import net.bichal.mods.celeris_example.CelerisExample;
-import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
