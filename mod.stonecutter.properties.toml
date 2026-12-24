@@ -75,7 +75,7 @@ group = "net.bichal.mods"
 package = "net.bichal.mods.celeris"
 version = "0.4.5"
 authors = "Bichal"
-description = "Celeris: off-heap memory management, lock-free concurrency, and native SIMD/compression engine for NeoForge and Fabric."
+description = "A library for performance mods: worker threads, memory outside the Java heap, and SIMD math and compression in native code. Install it if a mod you use needs it. For client and server."
 side = "BOTH"
 issues = "https://github.com/bichal/Celeris/issues"
 # Packed into the jar by bichal-build-logic: icon (square) for Fabric's mod
