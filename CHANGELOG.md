@@ -12,6 +12,8 @@ Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something l
 - `CompressedPayload.STREAM_CODEC`: puts a compressed payload in a payload type of the mod's own.
 - `NativeLibraries.extract(Class, String)`: a mod that depends on Celeris can unpack its own native libraries with it.
 - Android is recognised, and gets the Java paths at once: a library built for desktop Linux does not load there.
+- `TransitSolver.recountItems()`: for a solver that is already bound when the state of its network is restored.
+- `DiscreteGraph.clearSource` and `isSource`: a source can become an ordinary node again.
 
 ### Changed
 
@@ -29,6 +31,10 @@ Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something l
   gave what it received to nobody. Mods register a payload type of their own, as `example/` does.
 - `CelerisRuntime.forceCompatMode()`: use `-Dceleris.compatMode=true`.
 - `MpscRingBuffer.tryConsume()`, deprecated, which boxed every value: use `tryConsume(long)`.
+- What nothing used: `SegmentAccess` and its mixin into `FriendlyByteBuf` (without `fastGameCompression` Celeris now
+  changes nothing of the game's), `NetworkTopology.addTopologyListener`, `DiscreteNode`, the deferred and locked flags of
+  `DiscreteNodeStore`, and in `BranchlessTables` everything but the directions, `alignUp` and `isPowerOfTwo`. Its `min` and
+  `max` overflowed: `Math` has them without a branch too.
 
 ### Fixed
 
@@ -42,7 +48,19 @@ Version 0.5.0. Mods compiled against 0.4.0 run on it unless they use something l
 - `TransitDelta` accepted base ticks its readers refuse, or whose operations overflow.
 - Fabric: a malformed `\u` escape in `celeris.properties` stopped the game from starting, and a crash while saving it could leave
   half a file.
-- `NativeDeflate` accepted negative sizes for memory addresses.
+- `NativeDeflate` accepted negative sizes for memory addresses, and a level it does not have ended in an unrelated error.
+- `SegmentedGraph.addNodes`: a run whose gap is filled in the same call as nodes that point at it from the side, without
+  being connected to it, could be left without its segment.
+- `TransitSolver`: items that were on the network before `bind`, as restored ones are, did not move until another one was
+  inserted.
+- `DiscreteGraph.setSourceLevel` did not tell listeners about the change of the source itself.
+- `SIMDPipelineSolver` gave results to the wrong segments when `gather` did not add exactly one entry. It throws now.
+- `HeapMemoryBackend.fill` past the end of an allocation wrote up to it before it threw.
+- The physics library accepted more than 2^29 bodies in `cp_broadphase`, whose bucket count then overflowed. Java never
+  asks for that many.
+- `RawMemory` relied on `malloc` aligning blocks of a few bytes as well as larger ones.
+- The example mod: its compressor never started and its screen crashed, the ring buffer demo broke in the second world of
+  a session, wires did not show that they are a source, and large pipe networks did not reach the client.
 
 ## [0.4.0] - 2026-12-22
 
