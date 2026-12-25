@@ -41,6 +41,21 @@ class AtomicFilesTest {
     }
 
     @Test
+    void aTemporaryNameAlreadyInUseBelongsToAnotherWriter() throws IOException {
+        Path file = directory.resolve("settings");
+        String prefix = "settings." + ProcessHandle.current().pid() + "-";
+        AtomicFiles.write(file, channel -> {
+            String name = files().get(0).getFileName().toString();
+            long sequence = Long.parseLong(name.substring(prefix.length(), name.length() - 4));
+            Path occupied = directory.resolve(prefix + (sequence + 1) + ".tmp");
+            Files.writeString(occupied, "other writer");
+            AtomicFiles.write(file, bytes("ours"));
+            assertEquals("other writer", Files.readString(occupied));
+            assertEquals("ours", Files.readString(file));
+        });
+    }
+
+    @Test
     void takesContentInPieces() throws IOException {
         Path file = directory.resolve("pieces");
         AtomicFiles.write(file, channel -> {

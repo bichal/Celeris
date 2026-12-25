@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -45,11 +46,21 @@ public final class AtomicFiles {
         }
         Files.createDirectories(file.getParent());
         // Not createTempFile: its files, and so the final one, are readable by their owner only.
-        Path tmp = file.resolveSibling(file.getFileName() + "." + ProcessHandle.current().pid()
-                + "-" + WRITES.incrementAndGet() + ".tmp");
+        // Two JVMs can have the same pid in separate containers sharing a game directory.
+        Path tmp;
+        FileChannel channel;
+        while (true) {
+            tmp = file.resolveSibling(file.getFileName() + "." + ProcessHandle.current().pid()
+                    + "-" + WRITES.incrementAndGet() + ".tmp");
+            try {
+                channel = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW);
+                break;
+            } catch (FileAlreadyExistsException occupied) {
+                // Leave another writer's file (or a link) alone.
+            }
+        }
         try {
-            // One of the same name may be there, from a process with this number that was killed.
-            try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            try (FileChannel out = channel) {
                 content.writeTo(out);
             }
             try {
