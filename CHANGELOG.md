@@ -24,6 +24,8 @@ Version 0.4.5. Mods compiled against 0.4.0 run on it unless they use something l
 
 ### Changed
 
+- The files are about a third smaller. The native library has only the parts of zstd that Celeris calls (596 KB instead of 955 on
+  Linux), with the same output, and the icon is the size it is shown at.
 - The build for 1.21.10 also loads on Minecraft 1.21.5 and 1.21.6, for the mods whose own build starts there. The file for
   those versions is still the one for 1.21.1.
 - `PayloadCompression.compress` refuses more than 8 MiB of data, however small it gets: no receiver accepts it.

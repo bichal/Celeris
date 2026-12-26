@@ -28,17 +28,18 @@ FetchContent_Declare(zstd
         URL_HASH SHA256=${ZSTD_SHA256}
         SOURCE_SUBDIR build/cmake
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-# Only the shared library: no CLI, no tests, no static archive.
+# Only what the library below is made of: no CLI, no tests, no dictionary builder, no formats and calls of old versions.
 set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_STATIC OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_SHARED ON CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "" FORCE)
+set(ZSTD_BUILD_DEPRECATED OFF CACHE BOOL "" FORCE)
 set(ZSTD_LEGACY_SUPPORT OFF CACHE BOOL "" FORCE)
 # Single-threaded: Celeris compresses on its own threads, and without pthread the
 # Linux library needs nothing newer than glibc 2.14 (built on any runner).
 set(ZSTD_MULTITHREAD_SUPPORT OFF CACHE BOOL "" FORCE)
-# Say "shared" the way zstd expects too, or it warns that its own switch wins.
-set(BUILD_SHARED_LIBS ON)
+set(BUILD_SHARED_LIBS OFF)
 # zstd enables ASM; CMake 4.1+ asks whether MSVC (cl) counts as its assembler.
 # Keep the behaviour every release was built with, without the policy warning.
 set(CMAKE_POLICY_DEFAULT_CMP0194 OLD)
@@ -58,45 +59,54 @@ set(LIBDEFLATE_BUILD_GZIP OFF CACHE BOOL "" FORCE)
 set(LIBDEFLATE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LIBDEFLATE_GZIP_SUPPORT OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(libdeflate)
-set_target_properties(libdeflate_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(libzstd_static libdeflate_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+    # A section for each function, so that the linker drops those nothing calls.
+    foreach(part libzstd_static libdeflate_static)
+        target_compile_options(${part} PRIVATE -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables)
+    endforeach()
+    # CMake's -O3 makes the compressors a fifth larger, and hardly faster at the levels Celeris uses (1 to 9).
+    file(GLOB compressors ${zstd_SOURCE_DIR}/lib/compress/*.c)
+    set_source_files_properties(${compressors} TARGET_DIRECTORY libzstd_static PROPERTIES COMPILE_OPTIONS -O2)
+endif()
 
-# CMake's default names for the CI to collect: libzstd.so (not the versioned
-# libzstd.so.1.5.7 symlink chain), zstd.dll, libzstd.dylib.
-set_target_properties(libzstd_shared PROPERTIES
-        OUTPUT_NAME zstd
-        VERSION ""
-        SOVERSION "")
-if(APPLE)
+# The library itself: Celeris's JNI entry points (Java 21 without --enable-preview has no FFM, so this is how it reaches
+# zstd there; plain integer arguments only, so no jni.h and no JDK is needed), and the calls ZstdFfmBinding looks up by
+# name. Nothing else is exported, so nothing else is kept. Without pthread, it needs nothing newer than glibc 2.14.
+set(ZSTD_EXPORTS ZSTD_versionNumber ZSTD_createCCtx ZSTD_freeCCtx ZSTD_createDCtx ZSTD_freeDCtx ZSTD_compressCCtx
+        ZSTD_decompressDCtx)
+add_library(celeris_zstd SHARED celeris_zstd_jni.c celeris_deflate_jni.c)
+target_link_libraries(celeris_zstd PRIVATE libzstd_static libdeflate_static)
+target_include_directories(celeris_zstd PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
+# The names the CI collects: libzstd.so, zstd.dll, libzstd.dylib.
+set_target_properties(celeris_zstd PROPERTIES OUTPUT_NAME zstd PREFIX "${CMAKE_SHARED_LIBRARY_PREFIX}")
+if(MSVC)
+    # The JNI entry points say dllexport themselves. /OPT:REF: only what they reach.
+    list(TRANSFORM ZSTD_EXPORTS PREPEND "/EXPORT:" OUTPUT_VARIABLE export_options)
+    target_link_options(celeris_zstd PRIVATE ${export_options} $<$<CONFIG:Release>:/OPT:REF /OPT:ICF>)
+elseif(APPLE)
     # The jar's loader opens it by absolute path; @rpath lets the CTest check find it too.
-    set_target_properties(libzstd_shared PROPERTIES INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR ON)
-elseif(UNIX)
-    set_target_properties(libzstd_shared PROPERTIES NO_SONAME ON)
+    set_target_properties(celeris_zstd PROPERTIES INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR ON)
+    list(TRANSFORM ZSTD_EXPORTS PREPEND "-Wl,-exported_symbol,_" OUTPUT_VARIABLE export_options)
+    target_link_options(celeris_zstd PRIVATE ${export_options} "-Wl,-exported_symbol,_Java_*"
+            "-Wl,-exported_symbol,_JNI_OnLoad" -Wl,-dead_strip $<$<CONFIG:Release>:-Wl,-x>)
+else()
+    list(JOIN ZSTD_EXPORTS "; " exports)
+    file(WRITE ${CMAKE_BINARY_DIR}/exports.map "{ global: Java_*; JNI_OnLoad; ${exports}; local: *; };\n")
+    set_target_properties(celeris_zstd PROPERTIES NO_SONAME ON LINK_DEPENDS ${CMAKE_BINARY_DIR}/exports.map)
+    # -static-libgcc: no dependency on the player's.
+    target_link_options(celeris_zstd PRIVATE -static-libgcc -Wl,--version-script=${CMAKE_BINARY_DIR}/exports.map
+            -Wl,--gc-sections -Wl,-O1 $<$<CONFIG:Release>:-s>)
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Self-contained: no dependency on the player's libgcc.
-    target_link_options(libzstd_shared PRIVATE -static-libgcc)
-endif()
-
-# Celeris's JNI entry points, in the same library: Java 21 without
-# --enable-preview has no FFM, so this is how it reaches zstd there. Plain
-# integer arguments only, so no jni.h (and no JDK) is needed to build it.
-target_sources(libzstd_shared PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/celeris_zstd_jni.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/celeris_deflate_jni.c)
-target_link_libraries(libzstd_shared PRIVATE libdeflate_static)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # libdeflate stays inside: only its JNI entry points are exported.
-    target_link_options(libzstd_shared PRIVATE -Wl,--exclude-libs,ALL)
-endif()
-target_include_directories(libzstd_shared PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Smoke test: the library loads, reports the pinned version, and its JNI entry
 # points round-trip through reused contexts.
 enable_testing()
 add_executable(zstd_version_check version_check.c)
-target_link_libraries(zstd_version_check PRIVATE libzstd_shared)
+target_link_libraries(zstd_version_check PRIVATE celeris_zstd)
 target_include_directories(zstd_version_check PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME zstd_version COMMAND zstd_version_check ${ZSTD_VERSION})
 add_executable(deflate_check deflate_check.c)
-target_link_libraries(deflate_check PRIVATE libzstd_shared)
+target_link_libraries(deflate_check PRIVATE celeris_zstd)
 target_include_directories(deflate_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME deflate COMMAND deflate_check)

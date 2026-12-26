@@ -81,7 +81,8 @@ else()
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # The .so must not depend on the player's libstdc++ version.
-        target_link_options(celeris_physics PRIVATE -static-libstdc++ -static-libgcc -Wl,-z,relro,-z,now)
+        target_link_options(celeris_physics PRIVATE -static-libstdc++ -static-libgcc -Wl,-z,relro,-z,now
+                -Wl,--exclude-libs,ALL $<$<CONFIG:Release>:-s>)
     endif()
     if(MINGW)
         target_link_options(celeris_physics PRIVATE -static)

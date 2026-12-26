@@ -79,8 +79,9 @@ description = "A library for performance mods: worker threads, memory outside th
 side = "BOTH"
 issues = "https://github.com/bichal/Celeris/issues"
 # Packed into the jar by bichal-build-logic: icon (square) for Fabric's mod
-# list, banner (wide) for NeoForge's. The README and the sites use the same files.
-icon = "docs/media/logo.png"
+# list, banner (wide) for NeoForge's. The README uses the banner
+# too; the sites have logo.png, the icon in its full size.
+icon = "docs/media/icon.png"
 banner = "docs/media/banner.png"
 # Fabric: the settings open from Mod Menu (CelerisModMenu).
 mod_menu = true
