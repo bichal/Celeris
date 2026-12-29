@@ -5,7 +5,9 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 ## [Unreleased]
 
-Version 0.4.5. Mods compiled against 0.4.0 run on it unless they use something listed under Removed.
+## [0.4.5] - 2026-12-29
+
+Mods compiled against 0.4.0 run on it unless they use something listed under Removed.
 
 ### Added
 
