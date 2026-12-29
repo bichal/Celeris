@@ -109,6 +109,8 @@ Mods compiled against 0.4.0 run on it unless they use something listed under Rem
 - `DiscreteGraph.setSourceLevel` did not tell listeners about the change of the source itself.
 - `SIMDPipelineSolver` gave results to the wrong segments when `gather` did not add exactly one entry. It throws now.
 - `HeapMemoryBackend.fill` past the end of an allocation wrote up to it before it threw.
+- `AtomicFiles.write` failed on Windows when another thread or a virus scanner had the file open at that moment. It tries again for
+  about a second now.
 - The physics library accepted more than 2^29 bodies in `cp_broadphase`, whose bucket count then overflowed. Java never
   asks for that many.
 - `RawMemory` relied on `malloc` aligning blocks of a few bytes as well as larger ones.

@@ -1,14 +1,17 @@
 package net.bichal.mods.celeris.util;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -18,6 +21,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class AtomicFiles {
 
     private static final AtomicLong WRITES = new AtomicLong();
+    private static final boolean WINDOWS = File.separatorChar == '\\';
+    private static final int ATTEMPTS = 32;
 
     private AtomicFiles() {
     }
@@ -63,13 +68,36 @@ public final class AtomicFiles {
             try (FileChannel out = channel) {
                 content.writeTo(out);
             }
-            try {
-                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            replace(tmp, file);
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    /**
+     * Windows refuses to replace a file while anybody has it open, be it another thread that replaces it as well or a virus scanner.
+     * That is over in some milliseconds; a file that may not be written at all fails after about a second of trying.
+     */
+    private static void replace(Path tmp, Path file) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                try {
+                    Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (AccessDeniedException e) {
+                if (!WINDOWS || attempt == ATTEMPTS) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(ThreadLocalRandom.current().nextInt(1, 2 + 2 * attempt)); // not all of them at once again
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 }

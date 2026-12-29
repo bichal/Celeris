@@ -193,7 +193,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 
 | Class | What for | Its parts |
 |---|---|---|
-| `AtomicFiles` | Writes a file through a temporary one moved into place.<br>*Thread:* any.<br>*If it fails:* throws IOException and deletes the temporary file. | `write(Path, byte[])`: replace the file or link target<br>`write(Path, Content)`: same, content written to a FileChannel |
+| `AtomicFiles` | Writes a file through a temporary one moved into place.<br>*Thread:* any.<br>*If it fails:* on Windows it tries again for about a second while somebody has the file open; then throws IOException and deletes the temporary file. | `write(Path, byte[])`: replace the file or link target<br>`write(Path, Content)`: same, content written to a FileChannel |
 | `NativeLibraries` | Unpacks a jar's native library into a per-user cache named by content hash.<br>*Keeps:* static map of extracted paths.<br>*If it fails:* temp directory, else throws. | `platform`: `os-arch` folder name, or null (32-bit, Android)<br>`isWindows / isMac`: OS checks<br>`extract`: path of `natives/&lt;platform>/&lt;file>`, once per JVM |
 | `LoadFailures` | Collects why backend candidates failed, for one log line. | `add`: adds a reason or a throwable's cause<br>`cause`: unwraps initializer and reflection wrappers |
 | `RawMemory` | Aligned zeroed off-heap blocks on `Unsafe`.<br>*Keeps:* each block until the caller calls `free`.<br>*If it fails:* OutOfMemoryError or IllegalArgumentException. | `allocate`: size and power-of-two alignment<br>`free`: releases; not guarded against double free<br>`probe`: round-trip test of Unsafe<br>`UNSAFE / BYTE_ARRAY_BASE`: shared accessors |
