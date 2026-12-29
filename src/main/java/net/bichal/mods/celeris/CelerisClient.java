@@ -5,7 +5,6 @@ package net.bichal.mods.celeris;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 //?} else {
 /*import net.bichal.mods.celeris.client.CelerisConfigScreen;
-import net.bichal.mods.celeris.config.CelerisConfig;
 *///?}
 //? if >=1.21 {
 import net.neoforged.api.distmarker.Dist;
@@ -36,12 +35,12 @@ public final class CelerisClient {
     //?} else if >=1.20.5 {
     /*static void register(ModContainer modContainer) {
         modContainer.registerExtensionPoint(IConfigScreenFactory.class,
-                (game, parent) -> new CelerisConfigScreen(parent, CelerisConfig.fastGameCompression(), CelerisConfig::set));
+                (game, parent) -> new CelerisConfigScreen(parent));
     }
     *///?} else {
     /*static void register() {
         ModLoadingContext.get().registerExtensionPoint(ConfigScreenFactory.class, () -> new ConfigScreenFactory(
-                (game, parent) -> new CelerisConfigScreen(parent, CelerisConfig.fastGameCompression(), CelerisConfig::set)));
+                (game, parent) -> new CelerisConfigScreen(parent)));
     }
     *///?}
 }

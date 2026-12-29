@@ -210,6 +210,34 @@ class PhysicsKernelReferenceTest {
         }
     }
 
+    /** Their scaled places round to two cells apart: both kernels missed them. */
+    @Test
+    void aPairAtTheEdgeOfACellIsFound() {
+        for (double x : new double[]{7.0, 1.0, -3000.0}) {
+            try (BodyBatch b = factory.newBatch(16, PhysicsMode.VANILLA, 1)) {
+                b.add(BodyParams.ITEM, 1.0f, 1.9f, x, -1e-18, x, 0, 0, 0, false, 0);
+                b.add(BodyParams.ITEM, 1.0f, 1.9f, x, 1.8999999761581419, x, 0, 0, 0, false, 0);
+                assertEquals(1, b.broadphase(0.0), "at " + x);
+            }
+        }
+    }
+
+    /** The second tick only takes the collision away, which its entity has to hear. */
+    @Test
+    void oneThatStopsPushingAWallSaysSo() {
+        try (TerrainView t = factory.newTerrain(1, 1, 1); BodyBatch b = factory.newBatch(16, PhysicsMode.VANILLA, 0)) {
+            t.setSection(0, 0, 0, new byte[TerrainView.SECTION_BYTES], 0);
+            t.setCell(6, 5, 5, CellClass.SOLID_DEFAULT);
+            b.add(new BodyParams(0, 1, 1, 1, 0.5f, false), 0.25f, 0.25f, 5.875, 5, 5.5, 0.25, 0, 0, false, 0);
+            assertEquals(0, b.step(t, 0));
+            assertEquals(BodyFlags.H_COLLISION | BodyFlags.MOVED, b.flags(0) & (BodyFlags.H_COLLISION | BodyFlags.MOVED));
+            assertEquals(0, b.step(t, 0));
+            assertEquals(BodyFlags.MOVED, b.flags(0) & (BodyFlags.H_COLLISION | BodyFlags.MOVED));
+            assertEquals(0, b.step(t, 0));
+            assertEquals(0, b.flags(0) & (BodyFlags.H_COLLISION | BodyFlags.MOVED), "and only once");
+        }
+    }
+
     private static boolean overlap(BodyBatch b, double[] hw, double[] h, int i, int j, double m) {
         return b.x(i) - hw[i] - m < b.x(j) + hw[j] && b.x(i) + hw[i] + m > b.x(j) - hw[j]
                 && b.y(i) - m < b.y(j) + h[j] && b.y(i) + h[i] + m > b.y(j)

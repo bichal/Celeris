@@ -82,10 +82,7 @@ public final class SegmentStateIO {
     public static <T> int write(SegmentedGraph<T> graph, SegmentStateCodec<T> codec, ByteBuffer out,
                                 Predicate<GraphSegment<T>> filter) {
         java.util.List<GraphSegment<T>> chosen = select(graph, filter);
-        chosen.sort((a, b) -> {
-            int c = Long.compare(a.nodeA().raw(), b.nodeA().raw());
-            return c != 0 ? c : Long.compare(a.rawPositionAt(1), b.rawPositionAt(1));
-        });
+        chosen.sort(GraphSegment.BY_START);
 
         StateFormat.writeHeader(out, MAGIC, CONTAINER_VERSION);
         out.putInt(codec.formatVersion());
@@ -159,13 +156,9 @@ public final class SegmentStateIO {
     }
 
     private static <T> GraphSegment<T> locate(SegmentedGraph<T> graph, long start, long second, int positions) {
-        for (int d = 0; d < 6; d++) {
-            if (NodeId.stepRaw(start, d) == second) {
-                GraphSegment<T> s = graph.branchAt(new NodeId(start), d);
-                return s != null && s.positionCount() == positions ? s : null;
-            }
-        }
-        return null;
+        int direction = NodeId.directionTo(start, second);
+        GraphSegment<T> s = direction < 0 ? null : graph.branchAt(new NodeId(start), direction);
+        return s != null && s.positionCount() == positions ? s : null;
     }
 
     /** 0 = the saved segment ran the same way, 1 = the opposite way, -1 = a different shape. */

@@ -1,11 +1,10 @@
 //? if fabric || <1.21 {
 /*package net.bichal.mods.celeris.client;
 
+import net.bichal.mods.celeris.config.CelerisConfig;
 import net.bichal.mods.celeris.config.CelerisSettings;
 import net.bichal.mods.celeris.config.OtherMods;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.StringWidget;
@@ -27,19 +26,11 @@ public final class CelerisConfigScreen extends Screen {
 
     private final Screen parent;
     private int level = CelerisSettings.compressionLevel();
-    private boolean fastGameCompression;
-    private final Save save;
+    private boolean fastGameCompression = CelerisConfig.FAST_GAME_COMPRESSION.get();
 
-    /^* Where the settings go: the file of the loader. ^/
-    public interface Save {
-        void settings(int compressionLevel, boolean fastGameCompression);
-    }
-
-    public CelerisConfigScreen(Screen parent, boolean fastGameCompression, Save save) {
+    public CelerisConfigScreen(Screen parent) {
         super(Component.translatable("celeris.configuration.title"));
         this.parent = parent;
-        this.fastGameCompression = fastGameCompression;
-        this.save = save;
     }
 
     @Override
@@ -74,20 +65,8 @@ public final class CelerisConfigScreen extends Screen {
 
     @Override
     public void onClose() {
-        this.save.settings(this.level, this.fastGameCompression);
-        //? if >=26.4 {
-        /^Minecraft.getInstance().gui.setScreen(this.parent);
-        ^///?} else {
-        try {
-            Minecraft.getInstance().setScreen(this.parent);
-        } catch (NoSuchMethodError moved) { // from 26.2 on
-            try {
-                Gui.class.getMethod("setScreen", Screen.class).invoke(Minecraft.getInstance().gui, this.parent);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("this version of Minecraft shows screens in another way", e);
-            }
-        }
-        //?}
+        CelerisConfig.set(this.level, this.fastGameCompression);
+        ClientGame.setScreen(this.parent);
     }
 
     private Component fastGameCompressionLabel() {

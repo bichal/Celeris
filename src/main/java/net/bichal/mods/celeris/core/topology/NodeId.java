@@ -43,6 +43,19 @@ public record NodeId(long raw) {
     private static final int Z_SHIFT = Y_BITS;
     private static final int X_SHIFT = Y_BITS + Z_BITS;
 
+    // By direction, as BranchlessTables orders them: what a step adds, and the bits of the coordinate it goes along.
+    private static final long[] STEP = new long[6], STEP_FIELD = new long[6];
+
+    static {
+        for (int d = 0; d < 6; d++) {
+            STEP[d] = (long) BranchlessTables.stepX(d) << X_SHIFT
+                    | (long) BranchlessTables.stepZ(d) << Z_SHIFT
+                    | (long) BranchlessTables.stepY(d) << Y_SHIFT;
+            STEP_FIELD[d] = BranchlessTables.stepX(d) != 0 ? X_MASK << X_SHIFT
+                    : BranchlessTables.stepZ(d) != 0 ? Z_MASK << Z_SHIFT : Y_MASK << Y_SHIFT;
+        }
+    }
+
     public static NodeId pack(int x, int y, int z) {
         return new NodeId(packRaw(x, y, z));
     }
@@ -95,10 +108,19 @@ public record NodeId(long raw) {
 
     /** Packed-long form of {@link #step}: no record instance created. */
     public static long stepRaw(long raw, int directionIndex) {
-        return packRaw(
-                xOf(raw) + BranchlessTables.stepX(directionIndex),
-                yOf(raw) + BranchlessTables.stepY(directionIndex),
-                zOf(raw) + BranchlessTables.stepZ(directionIndex));
+        // Within the bits of its own coordinate, so that one that is at its end wraps and leaves the others alone.
+        long field = STEP_FIELD[directionIndex];
+        return (raw + STEP[directionIndex]) & field | raw & ~field;
+    }
+
+    /** The direction that the position next to {@code fromRaw} is in, or -1 if {@code toRaw} is not next to it. */
+    public static int directionTo(long fromRaw, long toRaw) {
+        for (int d = 0; d < STEP.length; d++) {
+            if (stepRaw(fromRaw, d) == toRaw) {
+                return d;
+            }
+        }
+        return -1;
     }
 
     public int x() {

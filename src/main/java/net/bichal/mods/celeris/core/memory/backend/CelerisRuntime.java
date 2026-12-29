@@ -73,11 +73,6 @@ public final class CelerisRuntime {
         return FFM_BACKEND_CLASS.equals(backend().getClass().getName());
     }
 
-    /** Whether any off-heap backend (FFM or Unsafe) is active, as opposed to the heap fallback. */
-    public static boolean isOffHeapActive() {
-        return !(backend() instanceof HeapMemoryBackend);
-    }
-
     public static MemoryBackend backend() {
         MemoryBackend existing = backend;
         if (existing != null) {

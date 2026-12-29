@@ -1,5 +1,7 @@
 package net.bichal.mods.celeris.pipeline.transit;
 
+import java.util.function.LongPredicate;
+
 /**
  * Restricts the candidate exits to those whose filter accepts the item, then
  * lets another router choose among them. An item no exit accepts waits.
@@ -34,5 +36,10 @@ public final class FilterRouter implements JunctionRouter {
     @Override
     public void committed(long nodeRaw, int direction, int handle) {
         next.committed(nodeRaw, direction, handle);
+    }
+
+    @Override
+    public void networkChanged(LongPredicate isThere) {
+        next.networkChanged(isThere);
     }
 }

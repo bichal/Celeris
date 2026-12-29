@@ -32,7 +32,7 @@ public final class PayloadCompression {
      * 0 sends it uncompressed).
      */
     public static CompressedPayload compress(byte[] rawData) {
-        return compressAtDeflateLevel(rawData, CelerisSettings.compressionLevel(), true);
+        return compress(rawData, DEFAULT_THRESHOLD_BYTES, CelerisSettings.compressionLevel(), true);
     }
 
     /**
@@ -42,7 +42,7 @@ public final class PayloadCompression {
      * 1-22 scale, mapped onto deflate's 1-9 (1-3 all map to deflate 1).
      */
     public static CompressedPayload compress(byte[] rawData, int thresholdBytes, int compressionLevel) {
-        return compress(rawData, thresholdBytes, compressionLevel, true);
+        return compress(rawData, thresholdBytes, HeapDeflate.deflateLevel(compressionLevel), true);
     }
 
     /**
@@ -53,22 +53,17 @@ public final class PayloadCompression {
      * in-memory connection).
      */
     public static CompressedPayload compressOwned(byte[] rawData) {
-        return compressAtDeflateLevel(rawData, CelerisSettings.compressionLevel(), false);
+        return compress(rawData, DEFAULT_THRESHOLD_BYTES, CelerisSettings.compressionLevel(), false);
     }
 
     /** {@link #compress(byte[], int, int)} that takes ownership of {@code rawData}; see {@link #compressOwned(byte[])}. */
     public static CompressedPayload compressOwned(byte[] rawData, int thresholdBytes, int compressionLevel) {
-        return compress(rawData, thresholdBytes, compressionLevel, false);
+        return compress(rawData, thresholdBytes, HeapDeflate.deflateLevel(compressionLevel), false);
     }
 
-    private static CompressedPayload compress(byte[] rawData, int thresholdBytes, int compressionLevel, boolean copy) {
-        byte[] packed = rawData.length >= thresholdBytes ? HeapDeflate.compressIfSmaller(rawData, compressionLevel) : null;
-        return fitsOnWire(packed != null ? new CompressedPayload(packed, true, rawData.length) : uncompressed(rawData, copy));
-    }
-
-    private static CompressedPayload compressAtDeflateLevel(byte[] rawData, int deflateLevel, boolean copy) {
-        byte[] packed = deflateLevel > 0 && rawData.length >= DEFAULT_THRESHOLD_BYTES
-                ? HeapDeflate.deflateIfSmaller(rawData, deflateLevel) : null;
+    /** @param deflateLevel 1 to 9, or 0 to leave it as it is */
+    private static CompressedPayload compress(byte[] rawData, int thresholdBytes, int deflateLevel, boolean copy) {
+        byte[] packed = deflateLevel > 0 && rawData.length >= thresholdBytes ? HeapDeflate.deflateIfSmaller(rawData, deflateLevel) : null;
         return fitsOnWire(packed != null ? new CompressedPayload(packed, true, rawData.length) : uncompressed(rawData, copy));
     }
 

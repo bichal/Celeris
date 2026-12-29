@@ -11,6 +11,16 @@ Mods compiled against 0.4.0 run on it unless they use something listed under Rem
 
 ### Added
 
+- What mods write again and again, taken from Tessera, on every version and both loaders:
+  - `settings`: a settings file declared once for both loaders (`SettingsFile`), and switches that a mixin plugin can read before the
+    loader has (`EarlySettings`).
+  - `platform.Mods`: installed mods with their names and versions, the game's version, its folders, and which classes it has.
+  - `health.Failsafe`: turns off the part of a mod that fails instead of the game, also after a crash.
+  - `util.Parallel`: a loop split over the threads that all mods share.
+  - `core.memory.BufferCodec`: whole buffers through the local codec, for files that only this computer reads.
+  - `client.ClientGame`, and `client.gl` with `GlState`, `GlProgram`, `GlFence` and `SquarePool`. Servers never load them.
+- `docs/ARCHITECTURE.md` and `docs/MODULES.md`: how it is built, and every class of it.
+- The authors of zstd and libdeflate are in the credits of the mod's page in the game, and Celeris has its icon in NeoForge's list.
 - Minecraft 1.20 to 1.20.6, on NeoForge and Fabric. The file for 1.20 and 1.20.1 is for Forge as well. Up to 1.20.4 the game
   runs on Java 17, which has no FFM memory and no SIMD module for Celeris to use: the native libraries and `Unsafe` take
   their place, and `CompressedPayload` has `read` and `write` instead of `STREAM_CODEC`.
@@ -26,6 +36,20 @@ Mods compiled against 0.4.0 run on it unless they use something listed under Rem
 
 ### Changed
 
+- Signals (`DiscreteGraph`) spread as the game's light does: `SignalSolver` takes the place of `TopologicalDAGSolver` and looks only at
+  what changes. Turning a lever on and off in a net of 4096 wires took 26 ms, and takes 0.1. Listeners hear of a node once a pass, with
+  the level it had and the one it has, and not of the steps in between.
+- `SegmentedGraph` traces again only the runs that the changed block is on: five times faster, and the payloads of the others stay even
+  without a `PayloadMigrator`. Telling a node the connections that it has does nothing, also in `addNodes`, which emptied its pipes.
+- Physics: steps take from a quarter to a third less time in Java. Finding pairs costs what the bodies cost that there are, not the
+  capacity: for 20 bodies in a batch for 65,536 it went from 57 µs to 2.4.
+- `JunctionRouter.networkChanged` tells a router when to forget nodes that are gone; `RoundRobinRouter` never did. `FilterRouter` passes it on.
+- A physics batch or terrain in Java that is closed throws when it is used, as a native one does. `BodyParams` refuses numbers that are
+  not finite.
+- `TransitSolver.insert` refuses a negative speed, as `setItemSpeed` does: such an item never arrived and let none in behind it.
+- `CompressedPayload.MAX_COMPRESSED_PAYLOAD_SIZE` is 1 KB less: a payload of the full megabyte did not fit in the game's packet with its header.
+- `SignalSolver.propagate` does nothing from within a listener, and what a listener changes is told after the pass it hears of.
+- Saving a chunk with `fastGameCompression` no longer allocates a buffer of its size.
 - The files are about a third smaller. The native library has only the parts of zstd that Celeris calls (596 KB instead of 955 on
   Linux), with the same output, and the icon is the size it is shown at.
 - The build for 1.21.10 also loads on Minecraft 1.21.5 and 1.21.6, for the mods whose own build starts there. The file for
@@ -42,8 +66,12 @@ Mods compiled against 0.4.0 run on it unless they use something listed under Rem
 
 - Celeris's own network channel (`NetworkRegistry`, `PayloadReceiver`, and `CompressedPayload` as a payload type): it
   gave what it received to nobody. Mods register a payload type of their own, as `example/` does.
+- `TopologicalDAGSolver`: `DiscreteGraphImpl.solver()` and the constructor of `EventDrivenPipelineSolverImpl` have a `SignalSolver` in its place, with the
+  same `propagate()`. A mod that uses signals has to be compiled again.
 - `CelerisRuntime.forceCompatMode()`: use `-Dceleris.compatMode=true`.
 - `MpscRingBuffer.tryConsume()`, deprecated, which boxed every value: use `tryConsume(long)`.
+- `RoundRobinRouter.forget`, `HeapDeflate.compressIfSmaller`, `CelerisFabricConfig`, `config.EarlySettings`, `SignalEdge`, `FrameHeader`,
+  `NeighborCursor` with `NetworkTopology.neighborsOf` and `neighborsOfDense` (`neighborDenseIndices` does the same without an object).
 - What nothing used: `SegmentAccess` and its mixin into `FriendlyByteBuf` (without `fastGameCompression` Celeris now
   changes nothing of the game's), `NetworkTopology.addTopologyListener`, `DiscreteNode`, the deferred and locked flags of
   `DiscreteNodeStore`, and in `BranchlessTables` everything but the directions, `alignUp` and `isPowerOfTwo`. Its `min` and
@@ -51,6 +79,18 @@ Mods compiled against 0.4.0 run on it unless they use something listed under Rem
 
 ### Fixed
 
+- `SegmentedGraph`: a straight pipe that closed the gap between two others made no segment, in `addNode` as in `updateConnections`, and
+  adding one again lost the segment it was on. `addNodes` was right.
+- `TransitSolver`: counting the items again while some waited for their pipe took them off twice, and in the end the network stopped
+  with items in it. Without a migrator, items on a pipe that was removed counted for ever.
+- Physics: two bodies that touch could be missing from the pairs when their places rounded to cells two apart; an entity that
+  left and came back in the same tick, or that was in a bridge that was closed, was never simulated again; one that stopped
+  touching a wall was not told; and the worker threads kept the terrain they last stepped on.
+- `LongRingDirtyQueue`: a node marked from another thread at the very moment it was being taken could be read with its old data, and not again.
+- `DiscreteGraph.addNode` on a node that was there reset its level without telling listeners.
+- A listener of `DiscreteGraph` that changed the graph could leave a node lit for good, or hear of levels that were never there.
+- `ConnectionMask` accepted bits that are no direction, which ended in an unrelated error later.
+- A Java 17 game logged that the SIMD backend had failed its self-test. There is none for it.
 - `MpscRingBuffer`: an exception in the middle of `tryConsumeBatch` or `tryConsumeBatchIndexed` (an array too small, a
   callback that throws) stopped the queue for good.
 - Memory leaks when an allocation fails half way: `PacketPipeline` kept a handle it had freed, and physics batches and

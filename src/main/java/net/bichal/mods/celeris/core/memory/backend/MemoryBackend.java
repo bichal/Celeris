@@ -5,7 +5,7 @@ import java.nio.ByteBuffer;
 
 /**
  * Abstracts the off-heap storage primitive Celeris builds on, so the rest of
- * the engine (MemoryBus, PacketPipeline, MpscRingBuffer, FrameHeader) never
+ * the engine (MemoryBus, PacketPipeline, MpscRingBuffer) never
  * references {@code java.lang.foreign.MemorySegment} directly and can run on
  * any backend transparently.
  *

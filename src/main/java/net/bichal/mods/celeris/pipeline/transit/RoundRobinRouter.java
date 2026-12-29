@@ -2,6 +2,8 @@ package net.bichal.mods.celeris.pipeline.transit;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
+import java.util.function.LongPredicate;
+
 /**
  * Cycles through the candidate exits of each node: after an item left by
  * direction {@code d}, the next goes to the first candidate after {@code d},
@@ -28,8 +30,8 @@ public final class RoundRobinRouter implements JunctionRouter {
         last.put(nodeRaw, direction);
     }
 
-    /** Drops the cursor of a node that no longer exists. */
-    public void forget(long nodeRaw) {
-        last.remove(nodeRaw);
+    @Override
+    public void networkChanged(LongPredicate isThere) {
+        last.keySet().removeIf(node -> !isThere.test(node));
     }
 }

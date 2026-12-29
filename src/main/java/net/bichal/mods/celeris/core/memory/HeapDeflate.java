@@ -1,5 +1,6 @@
 package net.bichal.mods.celeris.core.memory;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -47,12 +48,9 @@ public final class HeapDeflate {
      * if they would not be smaller than the input. Gives zlib exactly
      * {@code src.length - 1} bytes of room, so incompressible input stops
      * early instead of being compressed in full only to be thrown away.
+     *
+     * @param deflateLevel 1 to 9, as Deflater's: see {@link #deflateLevel}
      */
-    public static byte[] compressIfSmaller(byte[] src, int zstdLevel) {
-        return deflateIfSmaller(src, deflateLevel(zstdLevel));
-    }
-
-    /** {@link #compressIfSmaller} with the level on Deflater's own 1-9 scale. */
     public static byte[] deflateIfSmaller(byte[] src, int deflateLevel) {
         if (deflateLevel < Deflater.BEST_SPEED || deflateLevel > Deflater.BEST_COMPRESSION) {
             throw new IllegalArgumentException("deflate level " + deflateLevel + " outside 1-9");
@@ -70,20 +68,24 @@ public final class HeapDeflate {
         Deflater deflater = state.deflater(deflateLevel);
         try {
             deflater.setInput(src);
-            deflater.finish();
             byte[] out = state.out(limit);
-            int written = 0;
-            while (!deflater.finished() && written < limit) {
-                int n = deflater.deflate(out, written, limit - written);
-                if (n == 0) {
-                    break;
-                }
-                written += n;
-            }
-            return deflater.finished() ? Arrays.copyOf(out, written) : null;
+            int written = finish(deflater, ByteBuffer.wrap(out, 0, limit));
+            return written > 0 ? Arrays.copyOf(out, written) : null;
         } finally {
             deflater.reset();
         }
+    }
+
+    /** Compresses the rest of the input into {@code out}, from its position on. Returns how many bytes, or 0 if there is no room for them. */
+    static int finish(Deflater deflater, ByteBuffer out) {
+        int from = out.position();
+        deflater.finish();
+        while (!deflater.finished() && out.hasRemaining()) {
+            if (deflater.deflate(out) == 0) {
+                break;
+            }
+        }
+        return deflater.finished() ? out.position() - from : 0;
     }
 
     /**
@@ -104,27 +106,42 @@ public final class HeapDeflate {
         Inflater inflater = state.inflater;
         try {
             inflater.setInput(src);
-            int written = 0;
-            while (written < dst.length) {
-                int n = inflater.inflate(dst, written, dst.length - written);
-                if (n == 0) {
-                    break;
-                }
-                written += n;
-            }
-            if (written == dst.length && !inflater.finished() && inflater.inflate(state.probe, 0, 1) != 0) {
-                throw new IllegalStateException("Celeris deflate data decompresses to more than the declared "
-                        + dst.length + " bytes");
-            }
-            if (written != dst.length || !inflater.finished()) {
+            int written = inflateAll(state, ByteBuffer.wrap(dst));
+            if (written != dst.length) {
                 throw new IllegalStateException("Celeris deflate data is truncated: " + written + " of "
                         + dst.length + " declared bytes");
             }
-        } catch (DataFormatException e) {
-            throw new IllegalStateException("Celeris deflate decompression failed: malformed input", e);
         } finally {
             inflater.reset();
         }
+    }
+
+    /**
+     * Decompresses the whole input of the state's inflater into {@code out}, from its position on, and returns how many bytes.
+     *
+     * @throws IllegalStateException if it is malformed or truncated, or there is no room for it
+     */
+    static int inflateAll(State state, ByteBuffer out) {
+        Inflater inflater = state.inflater;
+        int from = out.position();
+        try {
+            while (!inflater.finished() && out.hasRemaining()) {
+                if (inflater.inflate(out) == 0) {
+                    break;
+                }
+            }
+            // Full with data left over, or the stream simply stops early. At its exact end, it only finishes when asked for more.
+            if (!inflater.finished() && !out.hasRemaining() && inflater.inflate(state.probe, 0, 1) != 0) {
+                throw new IllegalStateException("Celeris deflate data decompresses to more than the "
+                        + (out.position() - from) + " bytes there is room for");
+            }
+        } catch (DataFormatException e) {
+            throw new IllegalStateException("Celeris deflate decompression failed: malformed input", e);
+        }
+        if (!inflater.finished()) {
+            throw new IllegalStateException("Celeris deflate data is truncated after " + (out.position() - from) + " bytes");
+        }
+        return out.position() - from;
     }
 
     static State state() {

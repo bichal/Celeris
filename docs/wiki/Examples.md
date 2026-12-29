@@ -119,3 +119,54 @@ recorder.drain(solver.tickCount());     // sends only what changed
 ```
 
 The client side reads these messages with `TransitDeltaPackets.decode` and draws items with `TransitMotion`. See the example folder for that code.
+
+## 5. Settings on NeoForge and Fabric
+
+Declared once. NeoForge keeps them in `config/mymod-client.toml`, Fabric in `config/mymod.properties`.
+
+```java
+import net.bichal.mods.celeris.settings.Setting;
+import net.bichal.mods.celeris.settings.SettingsFile;
+
+public final class MyConfig {
+
+    public static final SettingsFile FILE = SettingsFile.of("mymod", SettingsFile.Side.CLIENT, "My Mod");
+
+    public static final Setting<Integer> SPEED = FILE.integer("engine.speed", 4, 0, 8, """
+            How fast it goes, from 0 to 8.
+            """);
+    public static final Setting<Boolean> LOUD = FILE.bool("engine.loud", false, """
+            Whether everybody hears it.
+            """);
+
+    static {
+        FILE.complete(); // after the last one
+    }
+}
+```
+
+On NeoForge, register it when your mod is made: `modContainer.registerConfig(MyConfig.FILE.type(), MyConfig.FILE.spec())`. On Fabric there
+is nothing to register. Read a value with `MyConfig.FILE.get(MyConfig.SPEED)`, which is the default until the file has been read. A mixin
+plugin asks `EarlySettings.isOn("mymod", SettingsFile.Side.CLIENT, "loud", false)` instead.
+
+## 6. Turn off what fails instead of crashing
+
+```java
+import net.bichal.mods.celeris.health.Failsafe;
+
+public enum Part implements Failsafe.Part {
+    LIGHTS, SOUNDS;
+
+    public static final Failsafe<Part> SAFE =
+            new Failsafe<>("mymod", "My Mod", "com.example.mymod.", "com.example.mymod.health.", Part.class);
+
+    // Whose fault an error was: the classes of each part.
+    @Override
+    public boolean owns(String simpleClassName) {
+        return simpleClassName.startsWith(this == LIGHTS ? "Light" : "Sound");
+    }
+}
+```
+
+Call `Part.SAFE.start()` as the game starts: a part that crashed the game the last time stays off. Then
+`Part.SAFE.guard(Part.LIGHTS, () -> lights.tick())` runs a part until it throws once, and `Part.SAFE.failures()` says what is off and why.

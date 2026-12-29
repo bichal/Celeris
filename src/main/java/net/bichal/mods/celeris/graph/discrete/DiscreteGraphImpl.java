@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * Default {@link DiscreteGraph}: wires {@link NetworkTopology} (shared with
  * the segmented pipeline), {@link DiscreteNodeStore}, a {@link DirtyQueue}
- * and a {@link TopologicalDAGSolver} together, and translates the public
+ * and a {@link SignalSolver} together, and translates the public
  * NodeId-based API to the dense-index internals those pieces operate on.
  *
  * <p>{@link #solver()} and {@link #dirtyQueue()} are exposed so {@code
@@ -25,7 +25,7 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
     private final NetworkTopology topology;
     private final DiscreteNodeStore nodes;
     private final DirtyQueue dirtyQueue;
-    private final TopologicalDAGSolver solver;
+    private final SignalSolver solver;
     private final List<DiscreteGraphListener> listeners = new ArrayList<>(2);
 
     public DiscreteGraphImpl(NetworkTopology topology, DiscreteNodeStore nodes,
@@ -33,12 +33,12 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
         this.topology = topology;
         this.nodes = nodes;
         this.dirtyQueue = dirtyQueue;
-        this.solver = new TopologicalDAGSolver(topology, nodes, dirtyQueue, budget);
+        this.solver = new SignalSolver(topology, nodes, dirtyQueue, budget);
         this.solver.setLevelChangeSink(this::onChanged);
     }
 
     /** The solver this graph feeds -- shared with the pipeline layer so both drive the same state. */
-    public TopologicalDAGSolver solver() {
+    public SignalSolver solver() {
         return solver;
     }
 
@@ -51,15 +51,25 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
         int[] before = neighborScratch;
         int beforeCount = neighborsBefore(id, before);
 
+        int known = topology.denseIndexOf(id);
+        int level = known < 0 ? 0 : nodes.signalLevel(known);
+
         topology.addNode(id, connections);
         int idx = topology.denseIndexOf(id);
         nodes.ensureCapacity(idx + 1);
-        nodes.clear(idx);
         nodes.setSource(idx, isSource);
+        if (isSource || known < 0) {
+            nodes.setSignalLevel(idx, 0);
+        } else {
+            level = 0;
+        }
 
         dirtyQueue.markDirty(idx);
         markAll(before, beforeCount);
         markCurrentNeighborsDirty(idx);
+        if (level != 0) {
+            onChanged(idx, level, 0); // it was there before, with another level. Last, as the listener may change the graph
+        }
     }
 
     @Override
@@ -82,6 +92,9 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
         int idx = topology.denseIndexOf(id);
         if (idx < 0) {
             addNode(id, connections, false);
+            return;
+        }
+        if (topology.connectionsOf(id).equals(connections)) {
             return;
         }
         int[] before = neighborScratch;
@@ -170,7 +183,7 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
         }
     }
 
-    /** Internal callback contract between {@link TopologicalDAGSolver} and this class -- not part of the public API. */
+    /** Internal callback contract between {@link SignalSolver} and this class -- not part of the public API. */
     @FunctionalInterface
     public interface LevelChangeSink {
         void onChanged(int denseIndex, int oldLevel, int newLevel);

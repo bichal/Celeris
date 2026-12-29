@@ -16,8 +16,11 @@ import net.minecraft.network.codec.StreamCodec;
  */
 public record CompressedPayload(byte[] data, boolean compressed, int originalSize) {
 
-    /** Most bytes of {@link #data}, compressed or not. {@link PayloadCompression#compress} refuses more. */
-    public static final int MAX_COMPRESSED_PAYLOAD_SIZE = 1024 * 1024;
+    /**
+     * Most bytes of {@link #data}, compressed or not. {@link PayloadCompression#compress} refuses more. The game takes 1 MB per payload: the rest is
+     * for the header, and for what a mod puts beside it.
+     */
+    public static final int MAX_COMPRESSED_PAYLOAD_SIZE = 1024 * 1024 - 1024;
 
     //? if >=1.20.5 {
     public static final StreamCodec<ByteBuf, CompressedPayload> STREAM_CODEC = StreamCodec.composite(

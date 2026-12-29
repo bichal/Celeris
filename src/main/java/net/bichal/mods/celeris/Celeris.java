@@ -30,7 +30,7 @@ public final class Celeris {
 
     //? if neoforge && >=1.20.5 {
     public Celeris(ModContainer modContainer) {
-        modContainer.registerConfig(CelerisConfig.type(), CelerisConfig.SPEC);
+        modContainer.registerConfig(CelerisConfig.FILE.type(), CelerisConfig.FILE.spec());
         CelerisConfig.install();
         start();
         //? if <1.21 {
@@ -42,7 +42,7 @@ public final class Celeris {
     //?}
     //? if neoforge && <1.20.5 {
     /*public Celeris() {
-        ModLoadingContext.get().registerConfig(CelerisConfig.type(), CelerisConfig.SPEC);
+        ModLoadingContext.get().registerConfig(CelerisConfig.FILE.type(), CelerisConfig.FILE.spec());
         CelerisConfig.install();
         start();
         if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {

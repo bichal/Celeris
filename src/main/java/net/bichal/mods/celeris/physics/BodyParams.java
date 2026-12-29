@@ -17,6 +17,14 @@ package net.bichal.mods.celeris.physics;
 public record BodyParams(double gravity, double dragAirHorizontal, double dragVertical, float groundScale,
                          float belowOffset, boolean throttleResting) {
 
+    /** The state of a body is checked every tick, these only here: one that is not a number would spread to it. */
+    public BodyParams {
+        if (!Double.isFinite(gravity) || !Double.isFinite(dragAirHorizontal) || !Double.isFinite(dragVertical)
+                || !Float.isFinite(groundScale) || !Float.isFinite(belowOffset)) {
+            throw new IllegalArgumentException("not a finite number");
+        }
+    }
+
     /** {@code Entity.getBlockPosBelowThatAffectsMyMovement}: {@code getOnPos(0.500001F)}. */
     public static final float ENTITY_BELOW_OFFSET = 0.500001F;
 

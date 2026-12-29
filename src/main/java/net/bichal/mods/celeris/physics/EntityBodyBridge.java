@@ -90,7 +90,15 @@ public final class EntityBodyBridge<E> implements AutoCloseable {
 
     /** Starts simulating {@code entity}. Returns false if the batch is full (the entity stays vanilla). */
     public boolean register(E entity) {
-        if (accessor.slot(entity) >= 0 || isFull()) {
+        int known = accessor.slot(entity);
+        if (known >= 0 && ticking && get(pendingRemoval, known)) {
+            // It left earlier in this tick and is back before it was unlinked.
+            clear(pendingRemoval, known);
+            pendingRemovals--;
+            set(dirty, known);
+            return true;
+        }
+        if (known >= 0 || isFull()) {
             return false;
         }
         BodyParams p = accessor.params(entity);
@@ -224,8 +232,16 @@ public final class EntityBodyBridge<E> implements AutoCloseable {
         bits[i >>> 6] &= ~(1L << i);
     }
 
+    /** Lets go of every entity, which can be registered elsewhere, and frees the batch. */
     @Override
+    @SuppressWarnings("unchecked")
     public void close() {
+        for (int slot = 0; slot < owners.length; slot++) {
+            if (owners[slot] != null) {
+                accessor.setSlot((E) owners[slot], -1);
+                owners[slot] = null;
+            }
+        }
         batch.close();
     }
 }

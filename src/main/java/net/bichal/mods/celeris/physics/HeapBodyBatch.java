@@ -18,6 +18,7 @@ final class HeapBodyBatch extends AbstractBodyBatch<HeapTerrain> {
             factorH, factorV;
     final int[] flags, deferredList, cellHash, sorted, buckets;
     private final int[] pairs;
+    private boolean closed;
 
     HeapBodyBatch(int requestedCapacity, PhysicsMode mode, int pairCapacity) {
         super(requestedCapacity, mode, pairCapacity);
@@ -81,7 +82,10 @@ final class HeapBodyBatch extends AbstractBodyBatch<HeapTerrain> {
 
     @Override
     HeapTerrain stepTerrainOf(TerrainView terrain) {
-        return (HeapTerrain) terrain;
+        checkOpen();
+        HeapTerrain heap = (HeapTerrain) terrain;
+        heap.checkOpen();
+        return heap;
     }
 
     @Override
@@ -97,6 +101,7 @@ final class HeapBodyBatch extends AbstractBodyBatch<HeapTerrain> {
 
     @Override
     public int broadphase(double margin, boolean stopAtCapacity) {
+        checkOpen();
         return JavaPhysicsKernel.broadphase(this, size, margin, pairs, pairCapacity, stopAtCapacity);
     }
 
@@ -110,8 +115,16 @@ final class HeapBodyBatch extends AbstractBodyBatch<HeapTerrain> {
         return pairs[2 * k + 1];
     }
 
+    /** As the native engine does, so that a mod hears of the mistake with either. */
+    private void checkOpen() {
+        if (closed) {
+            throw new IllegalStateException("batch closed");
+        }
+    }
+
     @Override
     public void close() {
+        closed = true;
         size = 0;
     }
 }

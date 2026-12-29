@@ -28,6 +28,7 @@ final class JavaPhysicsKernel {
     static final int MAX_CELLS = 512;
     static final int NO_RANK = Integer.MAX_VALUE;
     static final double MIN_CELL = 0.0625;
+    static final double CELL_SLACK = 1.000001;
 
     /** Per-thread scratch (one per worker, created once). */
     private static final ThreadLocal<Local> LOCALS = ThreadLocal.withInitial(Local::new);
@@ -59,6 +60,7 @@ final class JavaPhysicsKernel {
                 list[begin + deferred++] = i;
             }
         }
+        local.unbind();
         for (int i = end; i < lanesEnd; i++) {
             fh[i] = 1.0;
             fv[i] = 1.0;
@@ -90,6 +92,7 @@ final class JavaPhysicsKernel {
         final double[] boxLo = new double[3];
         final double[] boxHi = new double[3];
         final int[] seen = new int[27];
+        final TerrainQuery.Cells cells = this::at;
         int lastRank;
         int[] directory;
         byte[] pages;
@@ -108,17 +111,27 @@ final class JavaPhysicsKernel {
             sz = t.sizeZ();
         }
 
-        int terrain(int x, int y, int z) {
+        /** This outlives the terrain, whose megabytes of pages would stay with every thread that has stepped on it. */
+        void unbind() {
+            directory = null;
+            pages = null;
+            friction = null;
+        }
+
+        /** Where the page of the section with this block starts, or -1 if it is outside or not loaded. As section_page in the native kernel. */
+        private int page(int x, int y, int z) {
             int dx = (x >> 4) - ox, dy = (y >> 4) - oy, dz = (z >> 4) - oz;
             if (Integer.compareUnsigned(dx, sx) >= 0 | Integer.compareUnsigned(dy, sy) >= 0
                     | Integer.compareUnsigned(dz, sz) >= 0) {
-                return CellClass.COMPLEX;
+                return -1;
             }
             int page = directory[(dy * sz + dz) * sx + dx];
-            if (page < 0) {
-                return CellClass.COMPLEX;
-            }
-            return pages[page * TerrainView.SECTION_BYTES + HeapTerrain.local(x, y, z)] & 0xFF;
+            return page < 0 ? -1 : page * TerrainView.SECTION_BYTES;
+        }
+
+        int terrain(int x, int y, int z) {
+            int page = page(x, y, z);
+            return page < 0 ? CellClass.COMPLEX : pages[page + HeapTerrain.local(x, y, z)] & 0xFF;
         }
 
         /**
@@ -128,22 +141,18 @@ final class JavaPhysicsKernel {
          * every block. Same lookups as {@link #terrain}, so the same results.
          */
         int singlePage(int x0, int y0, int z0, int x1, int y1, int z1) {
-            if ((((x0 ^ x1) | (y0 ^ y1) | (z0 ^ z1)) & ~15) != 0) {
-                return -1;
-            }
-            int dx = (x0 >> 4) - ox, dy = (y0 >> 4) - oy, dz = (z0 >> 4) - oz;
-            if (Integer.compareUnsigned(dx, sx) >= 0 | Integer.compareUnsigned(dy, sy) >= 0
-                    | Integer.compareUnsigned(dz, sz) >= 0) {
-                return -1;
-            }
-            int page = directory[(dy * sz + dz) * sx + dx];
-            return page < 0 ? -1 : page * TerrainView.SECTION_BYTES;
+            return (((x0 ^ x1) | (y0 ^ y1) | (z0 ^ z1)) & ~15) != 0 ? -1 : page(x0, y0, z0);
         }
 
-        /** Whether any block of the box is solid or not modelled (COMPLEX). */
+        /** Whether any block of the box is solid or not modelled (COMPLEX), or there are too many to look at. */
         boolean boxBlocked(int x0, int y0, int z0, int x1, int y1, int z1) {
             if (x0 > x1 || y0 > y1 || z0 > z1) {
                 return false;
+            }
+            // Bounded as the box of a moving body is; larger ones are left to vanilla.
+            if ((long) x1 - x0 >= MAX_CELLS || (long) y1 - y0 >= MAX_CELLS || (long) z1 - z0 >= MAX_CELLS
+                    || (long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > MAX_CELLS) {
+                return true;
             }
             int base = singlePage(x0, y0, z0, x1, y1, z1);
             for (int cz = z0; cz <= z1; cz++) {
@@ -264,7 +273,7 @@ final class JavaPhysicsKernel {
      */
     static boolean findSupport(Local l, double bx0, double by0, double bz0, double bx1, double by1, double bz1,
                                double px, double py, double pz) {
-        return TerrainQuery.nearestSolid(l::at, false, bx0, by0, bz0, bx1, by1, bz1, px, py, pz, l.support)
+        return TerrainQuery.nearestSolid(l.cells, false, bx0, by0, bz0, bx1, by1, bz1, px, py, pz, l.support)
                 == TerrainQuery.FOUND;
     }
 
@@ -340,7 +349,6 @@ final class JavaPhysicsKernel {
 
         // Gather. Anything not modelled exactly in the swept region defers the body.
         boolean anySolid = false;
-        boolean anyComplex = false;
         l.lastRank = NO_RANK;
         int k = 0;
         int base = cells > 0
@@ -348,20 +356,23 @@ final class JavaPhysicsKernel {
                 : -1;
         for (int cz = 0; cz < l.n[2]; cz++) {
             for (int cy = 0; cy < l.n[1]; cy++) {
+                int row = base; // a page is looked up once per row and section
                 for (int cx = 0; cx < l.n[0]; cx++, k++) {
                     int bx = l.lo[0] + cx, by = l.lo[1] + cy, bz = l.lo[2] + cz;
-                    int c = base >= 0 ? l.pages[base + HeapTerrain.local(bx, by, bz)] & 0xFF : l.terrain(bx, by, bz);
+                    if (base < 0 && (cx == 0 || (bx & 15) == 0)) {
+                        row = l.page(bx, by, bz);
+                    }
+                    int c = row < 0 ? CellClass.COMPLEX : l.pages[row + HeapTerrain.local(bx, by, bz)] & 0xFF;
+                    if (c == CellClass.COMPLEX) {
+                        return defer(b, i, deferredFlags);
+                    }
                     l.cell[k] = (byte) c;
-                    anyComplex |= c == CellClass.COMPLEX;
                     if (solid(c)) {
                         anySolid = true;
                         l.lastRank = k;
                     }
                 }
             }
-        }
-        if (anyComplex) {
-            return defer(b, i, deferredFlags);
         }
 
         // ItemEntity: noPhysics = !level.noCollision(this, box.deflate(1.0E-7)) -> moveTowardsClosestSpace
@@ -486,21 +497,26 @@ final class JavaPhysicsKernel {
         }
         b.factorH[i] = factorH;
         b.factorV[i] = b.dragV[i];
-        boolean posChanged = nx != x | ny != y | nz != z;
+        int touching = (ground ? BodyFlags.ON_GROUND : 0)
+                | ((hitX | hitZ) ? BodyFlags.H_COLLISION : 0)
+                | (vColl ? BodyFlags.V_COLLISION : 0);
+        // One that only stopped touching something has news for its entity too.
+        boolean changed = nx != x | ny != y | nz != z | mayChange
+                | (flags & (BodyFlags.ON_GROUND | BodyFlags.H_COLLISION | BodyFlags.V_COLLISION)) != touching;
         b.flags[i] = (flags & ~(BodyFlags.OUT_MASK | BodyFlags.ON_GROUND | BodyFlags.GROUND_NO_BLOCKS | BodyFlags.PHASE_MASK))
                 | nextPhase
-                | (ground ? BodyFlags.ON_GROUND : 0)
+                | touching
                 | (noBlocks ? BodyFlags.GROUND_NO_BLOCKS : 0)
-                | ((hitX | hitZ) ? BodyFlags.H_COLLISION : 0)
-                | (vColl ? BodyFlags.V_COLLISION : 0)
-                | ((posChanged | mayChange) ? BodyFlags.MOVED : 0);
+                | (changed ? BodyFlags.MOVED : 0);
         return false;
     }
 
     // ------------------------------------------------------------ broadphase
 
+    /** The high bits are folded in: a bucket is the low ones, which cells a power of two apart would all share. */
     static int hashCell(int x, int y, int z) {
-        return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+        int h = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+        return h ^ (h >>> 15);
     }
 
     /** Spatial hash + counting sort, O(n); same hash and visiting order as cp_broadphase.inc. */
@@ -525,9 +541,12 @@ final class JavaPhysicsKernel {
         if (cell < MIN_CELL) {
             cell = MIN_CELL;
         }
-        double inv = 1.0 / cell;
+        // Neighbours are at most one cell apart, but only if rounding does not push one of them over an edge: at
+        // the 2^30 cells that a coordinate can have, that is some 2^-22 of a cell.
+        double inv = 1.0 / (cell * CELL_SLACK);
 
-        int bucketsN = BodyLayout.bucketCount(b.capacity());
+        // For the bodies there are, not for all that there is room for: every call goes over all of it.
+        int bucketsN = BodyLayout.bucketCount(count);
         int mask = bucketsN - 1;
         // Hash and count in one pass. Counting sort; afterwards buckets[b] is the
         // END of bucket b, its start buckets[b - 1].
@@ -562,6 +581,11 @@ final class JavaPhysicsKernel {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dx = -1; dx <= 1; dx++) {
                         int bucket = hashCell(cx + dx, cy + dy, cz + dz) & mask;
+                        int lo = bucket == 0 ? 0 : buckets[bucket - 1];
+                        int hi = buckets[bucket];
+                        if (lo == hi) {
+                            continue; // most are empty
+                        }
                         boolean dup = false;
                         for (int t = 0; t < seenN; t++) {
                             dup |= seen[t] == bucket;
@@ -570,8 +594,6 @@ final class JavaPhysicsKernel {
                             continue;
                         }
                         seen[seenN++] = bucket;
-                        int lo = bucket == 0 ? 0 : buckets[bucket - 1];
-                        int hi = buckets[bucket];
                         for (int q = lo; q < hi; q++) {
                             int j = sorted[q];
                             if (j <= i) {

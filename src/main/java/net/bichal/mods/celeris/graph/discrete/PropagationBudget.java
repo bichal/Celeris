@@ -1,15 +1,18 @@
 package net.bichal.mods.celeris.graph.discrete;
 
 /**
- * Hard cap on how much of the network a single {@code propagate()} call may
- * touch. Exists so a pathological network (a redstone clock feeding a huge
- * combinational tree) can't stall the server tick indefinitely -- if the
- * affected subgraph exceeds the budget, discovery truncates and the
- * remaining dirty nodes stay queued for the NEXT pass instead of being
- * dropped, so correctness (eventual consistency) holds, only latency
- * degrades under pathological load.
+ * Hard cap on how many nodes a single {@code propagate()} call may change, so
+ * that a pathological network (a redstone clock feeding a huge
+ * combinational tree) cannot stall the server tick: those beyond it stay
+ * dirty for the next pass, later but not lost.
  */
 public record PropagationBudget(int maxNodesPerPass) {
+
+    public PropagationBudget {
+        if (maxNodesPerPass < 1) {
+            throw new IllegalArgumentException("maxNodesPerPass < 1: " + maxNodesPerPass);
+        }
+    }
 
     public static PropagationBudget standard() {
         return new PropagationBudget(4096);

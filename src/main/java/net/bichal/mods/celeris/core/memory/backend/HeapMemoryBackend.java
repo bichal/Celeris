@@ -21,7 +21,7 @@ import java.util.Objects;
  * layout {@code FfmMemoryBackend} produces via {@code JAVA_INT_UNALIGNED}/
  * {@code JAVA_LONG_UNALIGNED} on every platform this mod targets (x86_64,
  * aarch64) -- so a wire format written by one backend reads correctly under
- * the other, which matters for {@code FrameHeader} and any persisted bytes.
+ * the other, which matters for any persisted bytes.
  */
 public final class HeapMemoryBackend implements MemoryBackend {
 

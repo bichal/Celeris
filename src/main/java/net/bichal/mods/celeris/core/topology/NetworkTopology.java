@@ -29,32 +29,13 @@ public interface NetworkTopology {
     /** {@link ConnectionMask#NONE} if id is not a registered node. */
     ConnectionMask connectionsOf(NodeId id);
 
-    /** Walks reciprocal neighbors of id without allocating a collection. */
-    NeighborCursor neighborsOf(NodeId id);
-
     /**
-     * Same as {@link #neighborsOf(NodeId)} but for a caller that already
-     * holds a dense index (the common case in a hot loop, resolved once
-     * via {@link #denseIndexOf}) -- skips the extra id-to-index lookup
-     * {@link #neighborsOf(NodeId)} would otherwise pay internally.
+     * Writes the dense indices of the node's neighbors into {@code out}, which has room for {@link #MAX_NEIGHBORS}, and
+     * returns how many there are. A node next to it is a neighbor if both have a connection towards the
+     * other: one that only one of them has (the far side lost its own, and nobody has looked at this one yet) is no
+     * link. Allocates nothing.
      */
-    NeighborCursor neighborsOfDense(int denseIndex);
-
-    /**
-     * Allocation-free bulk form of {@link #neighborsOfDense}: writes the
-     * dense indices of all reciprocal neighbors into {@code out} (which
-     * must hold at least {@link #MAX_NEIGHBORS} ints) and returns how many
-     * were written. Preferred in hot loops -- no cursor object, no
-     * {@code NodeId} instances.
-     */
-    default int neighborDenseIndices(int denseIndex, int[] out) {
-        int n = 0;
-        NeighborCursor cursor = neighborsOfDense(denseIndex);
-        while (cursor.next()) {
-            out[n++] = cursor.neighborDenseIndex();
-        }
-        return n;
-    }
+    int neighborDenseIndices(int denseIndex, int[] out);
 
     /** Upper bound on neighbors per node (six cardinal directions). */
     int MAX_NEIGHBORS = 6;

@@ -10,8 +10,12 @@
 
 constexpr double MIN_CELL = 0.0625;
 
+constexpr double CELL_SLACK = 1.000001;
+
+// The high bits are folded in: a bucket is the low ones, which cells a power of two apart would all share.
 inline uint32_t hash_cell(int32_t x, int32_t y, int32_t z) {
-    return ((uint32_t) x * 73856093u) ^ ((uint32_t) y * 19349663u) ^ ((uint32_t) z * 83492791u);
+    const uint32_t h = ((uint32_t) x * 73856093u) ^ ((uint32_t) y * 19349663u) ^ ((uint32_t) z * 83492791u);
+    return h ^ (h >> 15);
 }
 
 inline int32_t broadphase_impl(void* bodies, int32_t capacity, int32_t count, int32_t* buckets, int32_t buckets_n,
@@ -39,7 +43,9 @@ inline int32_t broadphase_impl(void* bodies, int32_t capacity, int32_t count, in
         return 0;
     }
     if (cell < MIN_CELL) cell = MIN_CELL;
-    const double inv = 1.0 / cell;
+    // Neighbours are at most one cell apart, but only if rounding does not push one of them over an edge: at
+    // the 2^30 cells that a coordinate can have, that is some 2^-22 of a cell.
+    const double inv = 1.0 / (cell * CELL_SLACK);
 
     // Hash and count in one pass. Counting sort; afterwards buckets[b] is the
     // END of bucket b, and its start is buckets[b - 1] (0 for b == 0).
@@ -73,12 +79,13 @@ inline int32_t broadphase_impl(void* bodies, int32_t capacity, int32_t count, in
             for (int32_t dy = -1; dy <= 1; dy++) {
                 for (int32_t dx = -1; dx <= 1; dx++) {
                     const uint32_t b = hash_cell(cx + dx, cy + dy, cz + dz) & mask;
+                    const int32_t lo = b == 0 ? 0 : buckets[b - 1];
+                    const int32_t hi = buckets[b];
+                    if (lo == hi) continue;  // most are empty
                     bool dup = false;
                     for (int32_t s = 0; s < seen_n; s++) dup |= seen[s] == b;
                     if (dup) continue;
                     seen[seen_n++] = b;
-                    const int32_t lo = b == 0 ? 0 : buckets[b - 1];
-                    const int32_t hi = buckets[b];
                     for (int32_t k = lo; k < hi; k++) {
                         const int32_t j = (int32_t) sorted[k];
                         if (j <= i) continue;

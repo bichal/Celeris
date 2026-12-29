@@ -216,6 +216,9 @@ class SegmentStatePersistenceTest {
         var result = SegmentStateIO.read(target, codec, poisoned, null);
         assertEquals(1, result.malformed());
         assertEquals(graph.segments().size() - 1, result.applied());
+        var after = worldItems(target);
+        assertTrue(after.size() < worldItems(graph).size(), "the items of the bad record are not there");
+        assertNotEquals(before, after, "those of the others are");
     }
 
     @Test

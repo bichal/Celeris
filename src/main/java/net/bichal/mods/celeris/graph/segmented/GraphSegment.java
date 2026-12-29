@@ -2,6 +2,7 @@ package net.bichal.mods.celeris.graph.segmented;
 
 import net.bichal.mods.celeris.core.topology.NodeId;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -12,6 +13,12 @@ import java.util.List;
  * GraphSegment} beyond {@code BlockPos} -> {@link NodeId}.
  */
 public interface GraphSegment<T> {
+
+    /** An order that is the same whatever history built the graph: by where they start, and the block after that, which no two share. */
+    Comparator<GraphSegment<?>> BY_START = (a, b) -> {
+        int order = Long.compare(a.nodeA().raw(), b.nodeA().raw());
+        return order != 0 ? order : Long.compare(a.rawPositionAt(1), b.rawPositionAt(1));
+    };
 
     /** Ordered list of every world position this segment physically spans. */
     List<NodeId> positions();

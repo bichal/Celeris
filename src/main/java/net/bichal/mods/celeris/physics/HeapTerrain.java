@@ -75,8 +75,15 @@ final class HeapTerrain extends AbstractTerrain {
     }
 
     @Override
+    void checkOpen() {
+        if (pages == null) {
+            throw new IllegalStateException("terrain closed");
+        }
+    }
+
+    @Override
     public void close() {
-        pages = new byte[0];
+        pages = null;
         Arrays.fill(directory, -1);
     }
 }

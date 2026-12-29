@@ -18,8 +18,13 @@ public record ConnectionMask(int bits) {
 
     public static final ConnectionMask NONE = new ConnectionMask(0);
 
+    /** Only the six bits of directions count: any other would be looked up as a direction that there is not. */
+    public ConnectionMask {
+        bits &= 0x3F;
+    }
+
     public static ConnectionMask of(int bits) {
-        return new ConnectionMask(bits & 0x3F); // 6 valid direction bits
+        return new ConnectionMask(bits);
     }
 
     public boolean has(int directionIndex) {
@@ -32,15 +37,5 @@ public record ConnectionMask(int bits) {
 
     public ConnectionMask with(int directionIndex) {
         return new ConnectionMask(bits | (1 << directionIndex));
-    }
-
-    public ConnectionMask without(int directionIndex) {
-        return new ConnectionMask(bits & ~(1 << directionIndex));
-    }
-
-    /** Iterates set direction indices without allocation (int mask walk, same trick as GraphNodeState). */
-    public int nextDirection(int afterMaskState) {
-        int remaining = bits & ~afterMaskState;
-        return remaining == 0 ? -1 : Integer.numberOfTrailingZeros(remaining);
     }
 }

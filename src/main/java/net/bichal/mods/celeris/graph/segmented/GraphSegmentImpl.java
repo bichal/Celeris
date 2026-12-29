@@ -97,12 +97,6 @@ final class GraphSegmentImpl<T> implements GraphSegment<T> {
         this.payload = payload;
     }
 
-    NodeId otherEnd(NodeId end) {
-        if (end.equals(nodeA)) return nodeB;
-        if (end.equals(nodeB)) return nodeA;
-        throw new IllegalArgumentException("Position is not an endpoint of this segment");
-    }
-
     private final class PositionsView extends AbstractList<NodeId> implements RandomAccess {
         @Override
         public NodeId get(int index) {

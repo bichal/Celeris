@@ -227,25 +227,25 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
     public void addNode(NodeId id, ConnectionMask connections) {
         beginMutation();
         try {
-            addNodeInternal(id, connections);
+            setNode(id, connections);
         } finally {
             endMutation();
         }
     }
 
-    private void addNodeInternal(NodeId id, ConnectionMask connections) {
-        GraphSegmentImpl<T> splitTarget = segmentByInteriorPos.get(id.raw());
-        if (splitTarget != null) {
-            unregisterSegment(splitTarget);
+    /** Adds the node, or changes the connections of one that is there. */
+    private void setNode(NodeId id, ConnectionMask connections) {
+        if (isAlready(id, connections)) {
+            return;
         }
-
+        removeSegmentsThrough(id.raw());
         topology.addNode(id, connections);
-        rebuildAround(id);
+        traceThrough(id);
+    }
 
-        if (splitTarget != null && !GraphNodeState.isJunction(connections.bits())) {
-            rebuildAround(splitTarget.nodeA());
-            rebuildAround(splitTarget.nodeB());
-        }
+    /** Block updates come often, and mostly say what is so already: the segments, and what is in them, stay. */
+    private boolean isAlready(NodeId id, ConnectionMask connections) {
+        return topology.denseIndexOf(id) >= 0 && topology.connectionsOf(id).equals(connections);
     }
 
     @Override
@@ -262,56 +262,36 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
     }
 
     private void addNodesInternal(long[] rawIds, int[] connectionBits, int count) {
-        // Junctions whose segments must be rebuilt, collected while the topology is brought up to date.
-        LongOpenHashSet affected = new LongOpenHashSet();
-        int[] previousBits = new int[count];
+        long[] changed = new long[count];
+        int changes = 0;
         for (int i = 0; i < count; i++) {
             NodeId id = new NodeId(rawIds[i]);
-            GraphSegmentImpl<T> inside = segmentByInteriorPos.get(id.raw());
-            if (inside != null) {
-                unregisterSegment(inside);
-                affected.add(inside.nodeA().raw());
-                affected.add(inside.nodeB().raw());
+            ConnectionMask connections = ConnectionMask.of(connectionBits[i]);
+            if (!isAlready(id, connections)) {
+                removeSegmentsThrough(rawIds[i]);
+                topology.addNode(id, connections);
+                changed[changes++] = rawIds[i];
             }
-            // A node that was an endpoint may stop being one (or change which runs it ends).
-            removeSegmentsTouching(id.raw());
-            previousBits[i] = topology.denseIndexOf(id) >= 0 ? topology.connectionsOf(id).bits() : 0;
-            topology.addNode(id, ConnectionMask.of(connectionBits[i]));
         }
 
-        // A run is walked once however many of its nodes were added: positions already walked are not entered again.
+        // Where the new runs start. A run is walked once however many of its nodes were added: positions already walked are not entered again.
+        LongOpenHashSet affected = new LongOpenHashSet();
         LongOpenHashSet walked = new LongOpenHashSet();
-        for (int i = 0; i < count; i++) {
-            long raw = rawIds[i];
-            int bits = ConnectionMask.of(connectionBits[i]).bits();
+        for (int i = 0; i < changes; i++) {
+            long raw = changed[i];
+            int bits = topology.connectionsOf(new NodeId(raw)).bits(); // the last ones, if it is there twice
             if (GraphNodeState.isJunction(bits)) {
                 affected.add(raw);
             } else {
                 walked.add(raw);
                 collectJunctions(raw, bits, walked, affected);
             }
-            collectJunctions(raw, previousBits[i], walked, affected);
         }
 
         long[] junctions = affected.toLongArray();
         java.util.Arrays.sort(junctions); // same result whatever the hash order
         for (long raw : junctions) {
-            if (topology.denseIndexOf(new NodeId(raw)) >= 0) {
-                removeSegmentsTouching(raw);
-            }
-        }
-        for (long raw : junctions) {
-            NodeId id = new NodeId(raw);
-            if (topology.denseIndexOf(id) < 0) {
-                continue;
-            }
-            int bits = topology.connectionsOf(id).bits();
-            if (!GraphNodeState.isJunction(bits)) {
-                continue;
-            }
-            for (int rem = bits; rem != 0; rem &= rem - 1) {
-                traceSegment(id, Integer.numberOfTrailingZeros(rem));
-            }
+            traceFrom(new NodeId(raw));
         }
     }
 
@@ -361,74 +341,63 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         if (topology.denseIndexOf(id) < 0) {
             return;
         }
-        int removedBits = topology.connectionsOf(id).bits();
+        removeSegmentsThrough(id.raw());
         topology.removeNode(id);
-        removeSegmentsTouching(id.raw());
-        for (int bits = removedBits; bits != 0; bits &= bits - 1) {
-            int dir = Integer.numberOfTrailingZeros(bits);
-            if (findNearestJunction(id.raw(), dir)) {
-                rebuildAround(foundJunction);
-            }
-        }
     }
 
     @Override
     public void updateConnections(NodeId id, ConnectionMask connections) {
         beginMutation();
         try {
-            updateConnectionsInternal(id, connections);
+            setNode(id, connections);
         } finally {
             endMutation();
         }
     }
 
-    private void updateConnectionsInternal(NodeId id, ConnectionMask connections) {
-        // Like addNode: a position strictly inside a segment is not an endpoint of
-        // any segment, so the run containing it has to be dropped explicitly.
-        GraphSegmentImpl<T> splitTarget = segmentByInteriorPos.get(id.raw());
-        if (splitTarget != null) {
-            unregisterSegment(splitTarget);
+    /**
+     * Drops the segments that a node is on, before anything about it changes. No other can change with it: a run is
+     * made of nothing but its own nodes.
+     */
+    private void removeSegmentsThrough(long idRaw) {
+        GraphSegmentImpl<T> inside = segmentByInteriorPos.get(idRaw);
+        if (inside != null) {
+            unregisterSegment(inside);
         }
-        boolean existed = topology.denseIndexOf(id) >= 0;
-        int previousBits = existed ? topology.connectionsOf(id).bits() : 0;
-        topology.updateConnections(id, connections);
-        rebuildAround(id.raw());
-        if (splitTarget != null && !GraphNodeState.isJunction(connections.bits())) {
-            rebuildAround(splitTarget.nodeA());
-            rebuildAround(splitTarget.nodeB());
-        }
+        removeSegmentsTouching(idRaw);
+    }
 
-        for (int bits = previousBits; bits != 0; bits &= bits - 1) {
-            int dir = Integer.numberOfTrailingZeros(bits);
-            if (findNearestJunction(id.raw(), dir)) {
-                rebuildAround(foundJunction);
+    /** Makes the segments that a node is on, now that it is as it will be: those it ends, or the one that goes through it. */
+    private void traceThrough(NodeId id) {
+        int bits = topology.connectionsOf(id).bits();
+        if (GraphNodeState.isJunction(bits)) {
+            traceFrom(id);
+            return;
+        }
+        // Straight: its run starts at the first junction behind it.
+        int behind = Integer.numberOfTrailingZeros(bits), ahead = BranchlessTables.opposite(behind);
+        long current = id.raw();
+        while (true) {
+            current = NodeId.stepRaw(current, behind);
+            NodeId currentId = new NodeId(current);
+            if (topology.denseIndexOf(currentId) < 0) {
+                return;
+            }
+            int currentBits = topology.connectionsOf(currentId).bits();
+            if (!GraphNodeState.has(currentBits, ahead)) {
+                return;
+            }
+            if (GraphNodeState.isJunction(currentBits)) {
+                traceSegment(currentId, ahead);
+                return;
             }
         }
     }
 
-    // Result slot of findNearestJunction. Every long is a valid packed position
-    // (including all-ones, i.e. (-1,-1,-1)), so no value can serve as a sentinel.
-    private long foundJunction;
-
-    private boolean findNearestJunction(long fromRaw, int dir) {
-        long current = fromRaw;
-        int travelDir = dir;
-        while (true) {
-            current = NodeId.stepRaw(current, travelDir);
-            int idx = topology.denseIndexOf(new NodeId(current));
-            if (idx < 0) {
-                return false;
-            }
-            int bits = topology.connectionsOf(new NodeId(current)).bits();
-            if (GraphNodeState.isJunction(bits)) {
-                foundJunction = current;
-                return true;
-            }
-            int outgoing = GraphNodeState.outgoingOtherThan(bits, BranchlessTables.opposite(travelDir));
-            if (outgoing == -1) {
-                return false;
-            }
-            travelDir = outgoing;
+    /** Makes the segments that start at a junction and are not there yet. */
+    private void traceFrom(NodeId junction) {
+        for (int rem = topology.connectionsOf(junction).bits(); rem != 0; rem &= rem - 1) {
+            traceSegment(junction, Integer.numberOfTrailingZeros(rem));
         }
     }
 
@@ -554,25 +523,6 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         }
         if (!any) {
             segmentsByEndpointDir.remove(endpointRaw);
-        }
-    }
-
-    private void rebuildAround(NodeId id) {
-        rebuildAround(id.raw());
-    }
-
-    private void rebuildAround(long idRaw) {
-        NodeId id = new NodeId(idRaw);
-        if (topology.denseIndexOf(id) < 0) {
-            return;
-        }
-        int bits = topology.connectionsOf(id).bits();
-        removeSegmentsTouching(idRaw);
-        if (!GraphNodeState.isJunction(bits)) {
-            return;
-        }
-        for (int rem = bits; rem != 0; rem &= rem - 1) {
-            traceSegment(id, Integer.numberOfTrailingZeros(rem));
         }
     }
 

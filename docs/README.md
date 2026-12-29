@@ -5,6 +5,7 @@
 | `../README.md` | GitHub, and the Modrinth and CurseForge descriptions (minus `<!-- publish:off -->` blocks) | Modrinth: on the tag of each release (README pushes only render it). CurseForge: `bichal publish curseforge` puts it in the clipboard, to paste it (no API exists) |
 | `changelogs/<version>.md` | Changelog of that version on Modrinth, CurseForge and the GitHub release | On the `v<version>` tag (CI fails if the file is missing) |
 | `wiki/` | The [wiki](https://github.com/bichal/Celeris/wiki), which the README links to | By the Mods workflow of bichal-build-logic: with each *action: release*, or alone with *action: wiki* |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md), [`MODULES.md`](MODULES.md) | Only here: how Celeris is built, and every class of it | |
 | `media/` | Images used by the README (made absolute for Modrinth/CurseForge) | With the README |
 
 [Releasing](wiki/Releasing.md) has the steps of a release, and

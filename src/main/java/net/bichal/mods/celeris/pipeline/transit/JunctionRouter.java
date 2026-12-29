@@ -1,5 +1,7 @@
 package net.bichal.mods.celeris.pipeline.transit;
 
+import java.util.function.LongPredicate;
+
 /**
  * Decides where an item goes when it reaches a node. Called by the
  * {@link TransitSolver} once per waiting item, per tick, so implementations
@@ -30,5 +32,12 @@ public interface JunctionRouter {
 
     /** The item left {@code nodeRaw} through {@code direction}. Round-robin style routers advance here. */
     default void committed(long nodeRaw, int direction, int handle) {
+    }
+
+    /**
+     * The segments of the network changed. A router that keeps something for each node forgets here those that
+     * {@code isThere} says are no longer the end of any.
+     */
+    default void networkChanged(LongPredicate isThere) {
     }
 }

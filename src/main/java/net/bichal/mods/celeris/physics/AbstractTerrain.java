@@ -227,7 +227,7 @@ abstract class AbstractTerrain implements TerrainView {
             return page;
         }
         if (freeCount == 0) {
-            growPages(pageCapacity * 2);
+            growPages((int) Math.min(sections, pageCapacity * 2L)); // each section has one at most
         }
         page = freePages[--freeCount];
         if (fillComplex) {

@@ -103,7 +103,7 @@ public interface BodyBatch extends AutoCloseable {
     /**
      * {@link #broadphase(double)}, or with {@code stopAtCapacity == false} a
      * full count: the scan visits every overlapping pair and returns the total,
-     * which may exceed {@link #pairCapacity()} (only that many are stored).
+     * which may exceed {@link #pairCapacity()} (only that many are stored), or {@link Integer#MAX_VALUE} if there are more.
      */
     int broadphase(double margin, boolean stopAtCapacity);
 

@@ -128,14 +128,14 @@ public final class TransitSolver implements PipelineSolver {
         recountItems();
     }
 
-    /** Counts the items again after they were put on the graph by something other than this solver, like a {@code TransitStateCodec}. */
+    /** Counts the items again, with those that wait in the migrator, after they were put on the graph by something other than this solver, like a {@code TransitStateCodec}. */
     public void recountItems() {
         int items = 0;
         for (int i = 0, n = graph == null ? 0 : graph.segmentCount(); i < n; i++) {
             TransitPayload payload = graph.segmentByIndex(i).payload();
             items += payload.forward().size() + payload.backward().size();
         }
-        liveItems = items;
+        liveItems = migrator == null ? items : items + migrator.orphanCount(); // which the next tick takes off
         idle.forceWake();
     }
 
@@ -177,10 +177,7 @@ public final class TransitSolver implements PipelineSolver {
      * entry is full.
      */
     public boolean insert(NodeId node, int direction, int handle, float speed) {
-        if (!Float.isFinite(speed)) {
-            // NaN progress never reaches the exit and would keep the lane awake for good.
-            throw new IllegalArgumentException("speed must be finite");
-        }
+        checkSpeed(speed);
         if (graph == null) {
             return false;
         }
@@ -196,6 +193,13 @@ public final class TransitSolver implements PipelineSolver {
         return true;
     }
 
+    /** An item that goes back, or whose place is not a number, never gets to the exit, and lets none in behind it. */
+    private static void checkSpeed(float speed) {
+        if (!(speed >= 0f) || !Float.isFinite(speed)) {
+            throw new IllegalArgumentException("speed must be finite and not negative");
+        }
+    }
+
     public boolean insert(NodeId node, int direction, int handle) {
         return insert(node, direction, handle, config.defaultSpeed());
     }
@@ -205,9 +209,7 @@ public final class TransitSolver implements PipelineSolver {
      * its place; {@link TransitEvents#itemSpeedChanged} tells mirrors about it.
      */
     public void setItemSpeed(GraphSegment<TransitPayload> segment, boolean forward, int index, float speed) {
-        if (!(speed >= 0f) || !Float.isFinite(speed)) {
-            throw new IllegalArgumentException("speed must be finite and not negative");
-        }
+        checkSpeed(speed);
         TransitQueue queue = forward ? segment.payload().forward() : segment.payload().backward();
         queue.setSpeedAt(index, speed);
         if (events != null) {
@@ -305,20 +307,16 @@ public final class TransitSolver implements PipelineSolver {
             return;
         }
         orderedVersion = version;
+        if (migrator == null) {
+            recountItems(); // those on segments that are gone went with them
+        }
+        router.networkChanged(node -> graph.segmentAt(new NodeId(node)) != null);
         orderedCount = graph.segmentCount();
         ordered = newSegmentArray(orderedCount);
         for (int i = 0; i < orderedCount; i++) {
             ordered[i] = graph.segmentByIndex(i);
         }
-        // A segment is identified by where it starts and the block after that: unique per segment.
-        java.util.Arrays.sort(ordered, (a, b) -> {
-            int c = Long.compare(a.nodeA().raw(), b.nodeA().raw());
-            if (c != 0) return c;
-            c = Long.compare(a.rawPositionAt(1), b.rawPositionAt(1));
-            if (c != 0) return c;
-            c = Long.compare(a.nodeB().raw(), b.nodeB().raw());
-            return c != 0 ? c : Long.compare(a.rawPositionAt(a.positionCount() - 2), b.rawPositionAt(b.positionCount() - 2));
-        });
+        Arrays.sort(ordered, GraphSegment.BY_START);
     }
 
     /** Advances one queue by a tick and settles it; queues whose head reached the exit are noted for routing. */
@@ -431,7 +429,7 @@ public final class TransitSolver implements PipelineSolver {
 
     private boolean routeHead(TransitQueue queue, GraphSegment<TransitPayload> segment, boolean forward,
                               long exitRaw, long prevRaw) {
-        int fromDir = directionTo(exitRaw, prevRaw);
+        int fromDir = NodeId.directionTo(exitRaw, prevRaw);
         branchMask = 0;
         graph.forEachBranchAt(new NodeId(exitRaw), maskCollector);
         int branches = branchMask;
@@ -501,15 +499,5 @@ public final class TransitSolver implements PipelineSolver {
     /** Whether leaving {@code nodeRaw} in {@code direction} along {@code segment} is its A-to-B way. */
     private static boolean isForwardFrom(GraphSegment<TransitPayload> segment, long nodeRaw, int direction) {
         return segment.nodeA().raw() == nodeRaw && segment.rawPositionAt(1) == NodeId.stepRaw(nodeRaw, direction);
-    }
-
-    /** Direction, seen from {@code fromRaw}, of the adjacent position {@code toRaw}. */
-    private static int directionTo(long fromRaw, long toRaw) {
-        for (int d = 0; d < 6; d++) {
-            if (NodeId.stepRaw(fromRaw, d) == toRaw) {
-                return d;
-            }
-        }
-        throw new IllegalStateException("Positions are not adjacent");
     }
 }

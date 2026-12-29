@@ -79,6 +79,9 @@ final class CelerisVectorRuntime {
             // never pass --add-modules. INFO, so it doesn't read as a fault in bug reports.
             LOGGER.info("Celeris vector backend: scalar (jdk.incubator.vector not enabled; "
                     + "launch with --add-modules=jdk.incubator.vector for SIMD)");
+        } else if (probeFailure instanceof ClassNotFoundException) {
+            // The jars for Java 17 are built without it.
+            LOGGER.info("Celeris vector backend: scalar (the SIMD one needs Java 21 or newer)");
         } else {
             // Module present but the probe failed: a genuine problem worth surfacing.
             LOGGER.warn("Celeris SIMD backend failed its self-test ({}: {}) -- falling back to scalar.",

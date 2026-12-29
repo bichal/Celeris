@@ -2,6 +2,7 @@ package net.bichal.mods.celeris.core.dirty;
 
 import net.bichal.mods.celeris.core.concurrency.MpscRingBuffer;
 
+import java.lang.invoke.VarHandle;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
@@ -23,8 +24,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>FIFO order is NOT guaranteed across the whole queue lifetime: the
  * presence bitset means a node that is marked dirty, drained, and marked
  * dirty again later is free to land in a different ring slot than its
- * first visit, and {@code TopologicalDAGSolver} re-orders drained indices
- * by signal level before evaluating them regardless (see its javadoc) --
+ * first visit, and {@code SignalSolver} orders what it drains
+ * by level itself --
  * so nothing in this design ever depends on strict publish order being
  * preserved.
  *
@@ -65,7 +66,13 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
         for (;;) {
             int w = words.get(wordIndex);
             if ((w & bit) != 0) {
-                return false;
+                // What the caller has just changed may still be on its way to memory, and the bit cleared meanwhile by a poll()
+                // that then reads the old value: only a bit that is still set after the change is out says that it will be seen.
+                VarHandle.fullFence();
+                if ((words.get(wordIndex) & bit) != 0) {
+                    return false;
+                }
+                continue;
             }
             if (words.compareAndSet(wordIndex, w, w | bit)) {
                 return true;

@@ -1,8 +1,9 @@
 package net.bichal.mods.celeris.mixin;
 
 import net.bichal.mods.celeris.config.CelerisSettings;
-import net.bichal.mods.celeris.config.EarlySettings;
 import net.bichal.mods.celeris.config.OtherMods;
+import net.bichal.mods.celeris.settings.EarlySettings;
+import net.bichal.mods.celeris.settings.SettingsFile;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -44,7 +45,7 @@ public final class CelerisMixinPlugin implements IMixinConfigPlugin {
     @Override
     public List<String> getMixins() {
         List<String> mixins = new ArrayList<>();
-        if (EarlySettings.isOn(CelerisSettings.FAST_GAME_COMPRESSION)) {
+        if (EarlySettings.isOn("celeris", SettingsFile.Side.COMMON, CelerisSettings.FAST_GAME_COMPRESSION, false)) {
             if (leftTo(OtherMods.packets(), "packets") == null) {
                 mixins.addAll(PACKET_MIXINS);
             }

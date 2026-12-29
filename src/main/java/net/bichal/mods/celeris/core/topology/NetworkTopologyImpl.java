@@ -99,23 +99,6 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         return ConnectionMask.of(connectionMaskByDenseIndex[idx]);
     }
 
-    @Override
-    public NeighborCursor neighborsOf(NodeId id) {
-        int idx = denseIndexById.get(id.raw());
-        if (idx < 0) {
-            return EmptyCursor.INSTANCE;
-        }
-        return new DenseNeighborCursor(idx);
-    }
-
-    @Override
-    public NeighborCursor neighborsOfDense(int denseIndex) {
-        if (denseIndex < 0 || denseIndex >= nextFreshIndex || !liveByDenseIndex[denseIndex]) {
-            return EmptyCursor.INSTANCE;
-        }
-        return new DenseNeighborCursor(denseIndex);
-    }
-
     /**
      * Hot-loop neighbor resolution: walks the mask bits on packed longs
      * only -- no cursor, no {@link NodeId}, one hash probe per set bit.
@@ -176,87 +159,5 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         idByDenseIndex = grownIds;
         connectionMaskByDenseIndex = grownMasks;
         liveByDenseIndex = grownLive;
-    }
-
-    private static final class EmptyCursor implements NeighborCursor {
-        static final EmptyCursor INSTANCE = new EmptyCursor();
-
-        @Override
-        public boolean next() {
-            return false;
-        }
-
-        @Override
-        public int directionIndex() {
-            throw new IllegalStateException("next() was never true");
-        }
-
-        @Override
-        public NodeId neighborId() {
-            throw new IllegalStateException("next() was never true");
-        }
-
-        @Override
-        public int neighborDenseIndex() {
-            throw new IllegalStateException("next() was never true");
-        }
-    }
-
-    /**
-     * Walks the up-to-six connection-mask bits of the node at {@code
-     * originDenseIndex}, skipping any direction whose physical neighbor is
-     * unregistered or does not itself carry the opposite bit (a one-sided,
-     * not-yet-reciprocal connection).
-     */
-    private final class DenseNeighborCursor implements NeighborCursor {
-        private final long originRaw;
-        private int remaining;
-        private int currentDirection = -1;
-        private long currentNeighborRaw;
-        private int currentNeighborDenseIndex;
-
-        DenseNeighborCursor(int originDenseIndex) {
-            this.remaining = connectionMaskByDenseIndex[originDenseIndex];
-            this.originRaw = idByDenseIndex[originDenseIndex];
-        }
-
-        @Override
-        public boolean next() {
-            while (remaining != 0) {
-                int dir = Integer.numberOfTrailingZeros(remaining);
-                remaining &= remaining - 1;
-
-                long candidateRaw = NodeId.stepRaw(originRaw, dir);
-                int candidateIdx = denseIndexById.get(candidateRaw);
-                if (candidateIdx < 0) {
-                    continue;
-                }
-                if ((connectionMaskByDenseIndex[candidateIdx] & (1 << BranchlessTables.opposite(dir))) == 0) {
-                    continue; // not reciprocal yet
-                }
-
-                currentDirection = dir;
-                currentNeighborRaw = candidateRaw;
-                currentNeighborDenseIndex = candidateIdx;
-                return true;
-            }
-            return false;
-        }
-
-        @Override
-        public int directionIndex() {
-            return currentDirection;
-        }
-
-        /** Allocates only when called -- hot loops use {@link #neighborDenseIndex()}. */
-        @Override
-        public NodeId neighborId() {
-            return new NodeId(currentNeighborRaw);
-        }
-
-        @Override
-        public int neighborDenseIndex() {
-            return currentNeighborDenseIndex;
-        }
     }
 }

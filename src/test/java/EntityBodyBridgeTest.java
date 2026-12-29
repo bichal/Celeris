@@ -148,4 +148,53 @@ class EntityBodyBridgeTest {
             bridge.close();
         }
     }
+
+    @Test
+    void oneThatLeavesAndComesBackInTheSameTickStays() {
+        try (TerrainView t = PhysicsTestSupport.floorWorld(factory)) {
+            FakeEntity hopping = new FakeEntity(9.5, 5.0, 9.5);
+            EntityBodyBridge.Accessor<FakeEntity> rejoining = new EntityBodyBridge.Accessor<>() {
+                @Override public int slot(FakeEntity e) { return accessor.slot(e); }
+                @Override public void setSlot(FakeEntity e, int s) { accessor.setSlot(e, s); }
+                @Override public BodyParams params(FakeEntity e) { return accessor.params(e); }
+                @Override public void read(FakeEntity e, BodyBatch b, int s) { accessor.read(e, b, s); }
+                @Override public void write(FakeEntity e, BodyBatch b, int s, int f) { accessor.write(e, b, s, f); }
+                @Override public void tickVanilla(FakeEntity e) {
+                    bridge.unregister(e);
+                    assertTrue(bridge.register(e));
+                }
+            };
+            bridge = new EntityBodyBridge<>(factory.newBatch(64, PhysicsMode.VANILLA, 0), rejoining);
+            assertTrue(bridge.register(hopping));
+            assertEquals(1, bridge.tick(t, 0));
+            assertEquals(0, hopping.slot);
+            assertEquals(1, bridge.size());
+            bridge.close();
+        }
+    }
+
+    @Test
+    void aClosedBridgeLetsGoOfItsEntities() {
+        FakeEntity first = new FakeEntity(0.5, 8.0, 0.5), second = new FakeEntity(2.5, 8.0, 2.5);
+        bridge = new EntityBodyBridge<>(factory.newBatch(64, PhysicsMode.VANILLA, 0), accessor);
+        assertTrue(bridge.register(first));
+        assertTrue(bridge.register(second));
+        bridge.close();
+        bridge.close();
+        bridge = new EntityBodyBridge<>(factory.newBatch(64, PhysicsMode.VANILLA, 0), accessor);
+        assertTrue(bridge.register(second));
+        assertTrue(bridge.register(first));
+        bridge.close();
+    }
+
+    @Test
+    void whatIsClosedSaysSo() {
+        TerrainView terrain = PhysicsTestSupport.floorWorld(factory);
+        BodyBatch batch = factory.newBatch(64, PhysicsMode.VANILLA, 8);
+        terrain.close();
+        assertThrows(IllegalStateException.class, () -> terrain.setCell(0, 0, 0, 0));
+        assertThrows(IllegalStateException.class, () -> batch.step(terrain, 0));
+        batch.close();
+        assertThrows(IllegalStateException.class, () -> batch.broadphase(0.1));
+    }
 }

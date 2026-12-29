@@ -111,7 +111,14 @@ class TransitScaleTest {
             for (int row = 0; row < ROWS; row++) {
                 if (random.nextInt(3) == 0) {
                     float speed = new float[] {0.1f, 0.1f, 0.2f, 0.05f, -0.02f}[random.nextInt(odd ? 5 : 4)];
-                    solver.insert(NodeId.pack(0, 0, row * 2), E, tick * 100 + row, speed);
+                    NodeId start = NodeId.pack(0, 0, row * 2);
+                    // The solver takes no item that goes back, but whoever owns the queue can turn one round.
+                    if (solver.insert(start, E, tick * 100 + row, Math.abs(speed)) && speed < 0f) {
+                        TransitPayload payload = graph.branchAt(start, E).payload();
+                        TransitQueue queue = payload.forward().isEmpty() || payload.forward().handleAt(payload.forward().size() - 1) != tick * 100 + row
+                                ? payload.backward() : payload.forward();
+                        queue.setSpeedAt(queue.size() - 1, speed);
+                    }
                 }
             }
         }

@@ -90,7 +90,7 @@ class NativeDeflateTest {
         assertArrayEquals(data, out);
 
         assertEquals(NativeDeflate.NO_SPACE, NativeDeflate.decompress(packed, 0, packed.length, out, 0, out.length - 1));
-        assertMessage("more than the declared", packed, new byte[data.length - 1]);
+        assertMessage("more than the 19999 bytes", packed, new byte[data.length - 1]);
         assertMessage("truncated", packed, new byte[data.length + 1]);
         assertMessage("truncated", Arrays.copyOf(packed, packed.length / 2), new byte[data.length]);
         Random random = new Random(9);

@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("unused")
@@ -108,6 +109,24 @@ class TransitSolverTest {
         net.graph.updateConnections(at(mid, S, 1), GraphTestSupport.dirs(N, S));
         sink.terminal(at(ORIGIN, E, 10), E).terminal(at(mid, S, 5), S);
         return net;
+    }
+
+    /** A router behind another has to hear of junctions that are gone as well, or it remembers them for ever. */
+    @Test
+    void theRouterBehindAFilterHearsOfChanges() {
+        List<Long> gone = new ArrayList<>();
+        new FilterRouter((node, direction, handle) -> true, new JunctionRouter() {
+            @Override
+            public int route(long nodeRaw, int fromDir, int handle, int candidates) {
+                return -1;
+            }
+
+            @Override
+            public void networkChanged(java.util.function.LongPredicate isThere) {
+                gone.add(isThere.test(1) ? 1L : 2L);
+            }
+        }).networkChanged(node -> node != 1);
+        assertEquals(List.of(2L), gone);
     }
 
     @Test
@@ -405,5 +424,32 @@ class TransitSolverTest {
             ticks[0]++;
             net.tick(1);
         });
+    }
+
+    @Test
+    void countingAgainKeepsWhatWaitsForItsPipe() {
+        Net net = new Net(new Sink(), new RoundRobinRouter(), new TransitConfig(0.25f, 0.1f), null, true);
+        NodeId start = NodeId.pack(0, 0, 0);
+        net.line(start, E, 4);
+        assertTrue(net.solver.insert(start, E, 1));
+        net.graph.removeNode(NodeId.pack(3, 0, 0));
+        net.solver.recountItems();
+        assertEquals(1, net.solver.liveItems());
+        net.tick(1);
+        assertEquals(0, net.solver.liveItems());
+        assertEquals(List.of(1), net.lost);
+        assertTrue(net.solver.isIdle());
+    }
+
+    @Test
+    void withoutAMigratorWhatWasOnAPipeGoesWithIt() {
+        Net net = new Net(new Sink(), new RoundRobinRouter(), new TransitConfig(0.25f, 0.1f), null, false);
+        NodeId start = NodeId.pack(0, 0, 0);
+        net.line(start, E, 4);
+        assertTrue(net.solver.insert(start, E, 1));
+        net.graph.removeNode(NodeId.pack(3, 0, 0));
+        net.tick(1);
+        assertTrue(net.solver.isIdle());
+        assertThrows(IllegalArgumentException.class, () -> net.solver.insert(start, E, 1, -0.1f));
     }
 }

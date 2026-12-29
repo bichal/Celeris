@@ -47,19 +47,6 @@ public final class DiscreteNodeStore implements AutoCloseable {
         return (packed & SOURCE_BIT) != 0;
     }
 
-    /** Backend and handle of the state array, for off-heap vector passes ({@code VectorOperations.*Bytes}). */
-    public MemoryBackend backend() {
-        return backend;
-    }
-
-    public long handle() {
-        return stateHandle;
-    }
-
-    public int capacity() {
-        return capacity;
-    }
-
     public int signalLevel(int denseIndex) {
         return backend.getByte(stateHandle, denseIndex) & SIGNAL_MASK;
     }
@@ -96,11 +83,6 @@ public final class DiscreteNodeStore implements AutoCloseable {
         backend.free(stateHandle); // eagerly reclaimed (Phase 1 backends)
         stateHandle = newHandle;
         capacity = newCapacity;
-    }
-
-    /** Zeroes every slot (bulk fill, not a per-node loop). */
-    public void clearAll() {
-        backend.fill(stateHandle, 0, capacity, (byte) 0);
     }
 
     @Override

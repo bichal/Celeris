@@ -3,7 +3,6 @@ package net.bichal.mods.celeris.core.memory;
 import net.bichal.mods.celeris.core.memory.backend.MemoryBackend;
 
 import java.nio.ByteBuffer;
-import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
@@ -61,30 +60,16 @@ final class DeflateCompressionCodec implements CompressionCodec {
                 backend.copyToHeap(srcHandle, srcOffset, in, 0, srcLength);
                 deflater.setInput(in, 0, srcLength);
             }
-            deflater.finish();
-
-            int written;
             ByteBuffer dstView = backend.byteBuffer(dstHandle, 0L, capacity);
+            int written;
             if (dstView != null) {
-                while (!deflater.finished() && dstView.hasRemaining()) {
-                    if (deflater.deflate(dstView) == 0) {
-                        break;
-                    }
-                }
-                written = dstView.position();
+                written = HeapDeflate.finish(deflater, dstView);
             } else {
                 byte[] out = state.out(capacity);
-                written = 0;
-                while (!deflater.finished() && written < capacity) {
-                    int n = deflater.deflate(out, written, capacity - written);
-                    if (n == 0) {
-                        break;
-                    }
-                    written += n;
-                }
+                written = HeapDeflate.finish(deflater, ByteBuffer.wrap(out, 0, capacity));
                 backend.copyFromHeap(dstHandle, 0L, out, 0, written);
             }
-            if (!deflater.finished()) {
+            if (written == 0) {
                 throw overflow(dstCapacity, srcSize);
             }
             return written;
@@ -125,40 +110,14 @@ final class DeflateCompressionCodec implements CompressionCodec {
                 inflater.setInput(in, 0, srcLength);
             }
 
-            int written;
             ByteBuffer dstView = backend.byteBuffer(dstHandle, 0L, capacity);
             if (dstView != null) {
-                while (!inflater.finished() && dstView.hasRemaining()) {
-                    if (inflater.inflate(dstView) == 0) {
-                        break;
-                    }
-                }
-                written = dstView.position();
-            } else {
-                byte[] out = state.out(capacity);
-                written = 0;
-                while (!inflater.finished() && written < capacity) {
-                    int n = inflater.inflate(out, written, capacity - written);
-                    if (n == 0) {
-                        break;
-                    }
-                    written += n;
-                }
-                backend.copyFromHeap(dstHandle, 0L, out, 0, written);
+                return HeapDeflate.inflateAll(state, dstView);
             }
-            if (!inflater.finished()) {
-                // Output full with data left over, or the stream simply stops early.
-                if (written == capacity && inflater.inflate(state.probe, 0, 1) != 0) {
-                    throw new IllegalStateException("Celeris deflate data decompresses to more than the destination's "
-                            + dstCapacity + " bytes");
-                }
-                if (!inflater.finished()) {
-                    throw new IllegalStateException("Celeris deflate data is truncated after " + written + " bytes");
-                }
-            }
+            byte[] out = state.out(capacity);
+            int written = HeapDeflate.inflateAll(state, ByteBuffer.wrap(out, 0, capacity));
+            backend.copyFromHeap(dstHandle, 0L, out, 0, written);
             return written;
-        } catch (DataFormatException e) {
-            throw new IllegalStateException("Celeris deflate decompression failed: malformed input", e);
         } finally {
             inflater.reset();
         }

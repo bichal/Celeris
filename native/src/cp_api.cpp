@@ -189,7 +189,7 @@ CP_EXPORT int32_t cp_broadphase(void* bodies, int32_t capacity, int32_t count, i
     if (count < 2) {
         return 0;
     }
-    return g_broadphase.load(std::memory_order_relaxed)(bodies, capacity, count, buckets, cp_bucket_count(capacity),
+    return g_broadphase.load(std::memory_order_relaxed)(bodies, capacity, count, buckets, cp_bucket_count(count),
                                                           margin, pairs, pair_capacity, flags);
 }
 

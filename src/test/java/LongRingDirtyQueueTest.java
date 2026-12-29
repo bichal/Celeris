@@ -96,4 +96,28 @@ class LongRingDirtyQueueTest {
             assertTrue(queue.isIdle());
         }
     }
+
+    /** One writes and marks, the other polls and reads: what was written last is read, whether or not the mark was already there. */
+    @Test
+    void theLastChangeIsAlwaysSeen() throws Exception {
+        for (int round = 0; round < 2000; round++) {
+            try (LongRingDirtyQueue queue = new LongRingDirtyQueue(64)) {
+                int[] data = new int[1];
+                Thread producer = new Thread(() -> {
+                    for (int i = 1; i <= 200; i++) {
+                        data[0] = i;
+                        queue.markDirty(0);
+                    }
+                });
+                producer.start();
+                int seen = 0;
+                while (producer.isAlive() || !queue.isIdle()) {
+                    if (queue.poll() == 0) {
+                        seen = data[0];
+                    }
+                }
+                assertEquals(200, seen, "round " + round);
+            }
+        }
+    }
 }

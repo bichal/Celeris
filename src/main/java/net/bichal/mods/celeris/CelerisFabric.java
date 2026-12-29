@@ -1,7 +1,7 @@
 //? if fabric {
 /*package net.bichal.mods.celeris;
 
-import net.bichal.mods.celeris.config.CelerisFabricConfig;
+import net.bichal.mods.celeris.config.CelerisConfig;
 import net.fabricmc.api.ModInitializer;
 
 /^*
@@ -12,7 +12,7 @@ public final class CelerisFabric implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        CelerisFabricConfig.load();
+        CelerisConfig.install();
         Celeris.start();
     }
 }

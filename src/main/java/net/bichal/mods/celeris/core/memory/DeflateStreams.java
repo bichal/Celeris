@@ -69,10 +69,11 @@ public final class DeflateStreams {
                 return;
             }
             closed = true;
-            byte[] packed = new byte[NativeDeflate.bound(size)];
-            int written = NativeDeflate.compress(data, 0, size, packed, 0, packed.length, level);
+            int room = NativeDeflate.bound(size);
+            byte[] packed = HeapDeflate.state().out(room); // kept for the next chunk; `out` has its own copy after the write
+            int written = NativeDeflate.compress(data, 0, size, packed, 0, room, level);
             if (written == 0) {
-                throw new IOException("Celeris: " + size + " bytes did not compress into " + packed.length);
+                throw new IOException("Celeris: " + size + " bytes did not compress into " + room);
             }
             out.write(packed, 0, written);
             out.close();

@@ -129,36 +129,28 @@ inline double pick(bool c, double a, double b) {
     return out;
 }
 
-inline uint32_t terrain_cell(const cp_terrain* t, int32_t x, int32_t y, int32_t z) {
-    const int32_t sx = (x >> 4) - t->origin_x;
-    const int32_t sy = (y >> 4) - t->origin_y;
-    const int32_t sz = (z >> 4) - t->origin_z;
-    // One unsigned compare per axis also rejects negatives; `|` keeps it a
-    // single branch.
-    if (((uint32_t) sx >= (uint32_t) t->size_x) | ((uint32_t) sy >= (uint32_t) t->size_y)
-            | ((uint32_t) sz >= (uint32_t) t->size_z)) {
-        return CP_CELL_COMPLEX;
-    }
-    const int32_t page = t->directory[((int64_t) sy * t->size_z + sz) * t->size_x + sx];
-    if (page < 0) {
-        return CP_CELL_COMPLEX;
-    }
-    const uint32_t local = (((uint32_t) y & 15u) << 8) | (((uint32_t) z & 15u) << 4) | ((uint32_t) x & 15u);
-    return t->pages[(size_t) page * CP_PAGE_BYTES + local];
-}
-
 // The section page holding block (x, y, z), or nullptr when the section is
-// outside the window or not loaded (terrain_cell's CP_CELL_COMPLEX cases).
+// outside the window or not loaded.
 inline const uint8_t* section_page(const cp_terrain* t, int32_t x, int32_t y, int32_t z) {
-    const int32_t sx = (x >> 4) - t->origin_x;
-    const int32_t sy = (y >> 4) - t->origin_y;
-    const int32_t sz = (z >> 4) - t->origin_z;
-    if (((uint32_t) sx >= (uint32_t) t->size_x) | ((uint32_t) sy >= (uint32_t) t->size_y)
-            | ((uint32_t) sz >= (uint32_t) t->size_z)) {
+    // Unsigned, so that an origin at the far end wraps as it does in Java.
+    // One compare per axis also rejects negatives; `|` keeps it a single branch.
+    const uint32_t sx = (uint32_t) (x >> 4) - (uint32_t) t->origin_x;
+    const uint32_t sy = (uint32_t) (y >> 4) - (uint32_t) t->origin_y;
+    const uint32_t sz = (uint32_t) (z >> 4) - (uint32_t) t->origin_z;
+    if ((sx >= (uint32_t) t->size_x) | (sy >= (uint32_t) t->size_y) | (sz >= (uint32_t) t->size_z)) {
         return nullptr;
     }
     const int32_t page = t->directory[((int64_t) sy * t->size_z + sz) * t->size_x + sx];
     return page < 0 ? nullptr : t->pages + (size_t) page * CP_PAGE_BYTES;
+}
+
+inline uint32_t page_cell(const uint8_t* page, int32_t x, int32_t y, int32_t z) {
+    return page[(((uint32_t) y & 15u) << 8) | (((uint32_t) z & 15u) << 4) | ((uint32_t) x & 15u)];
+}
+
+inline uint32_t terrain_cell(const cp_terrain* t, int32_t x, int32_t y, int32_t z) {
+    const uint8_t* const page = section_page(t, x, y, z);
+    return page == nullptr ? CP_CELL_COMPLEX : page_cell(page, x, y, z);
 }
 
 // The page every block of [x0, x1] x [y0, y1] x [z0, z1] lies in, when the box
@@ -173,14 +165,15 @@ inline const uint8_t* single_page(const cp_terrain* t, int32_t x0, int32_t y0, i
     return section_page(t, x0, y0, z0);
 }
 
-inline uint32_t page_cell(const uint8_t* page, int32_t x, int32_t y, int32_t z) {
-    return page[(((uint32_t) y & 15u) << 8) | (((uint32_t) z & 15u) << 4) | ((uint32_t) x & 15u)];
-}
-
-// Whether any block of the box is solid or not modelled (COMPLEX).
+// Whether any block of the box is solid or not modelled (COMPLEX), or there are too many to look at.
 inline bool box_blocked(const cp_terrain* t, int32_t x0, int32_t y0, int32_t z0, int32_t x1, int32_t y1, int32_t z1) {
     if (x0 > x1 || y0 > y1 || z0 > z1) {
         return false;
+    }
+    // Bounded as the box of a moving body is; larger ones are left to vanilla.
+    if ((int64_t) x1 - x0 >= MAX_CELLS || (int64_t) y1 - y0 >= MAX_CELLS || (int64_t) z1 - z0 >= MAX_CELLS
+            || (int64_t) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > MAX_CELLS) {
+        return true;
     }
     if (const uint8_t* page = single_page(t, x0, y0, z0, x1, y1, z1)) {
         for (int32_t cz = z0; cz <= z1; cz++) {
@@ -316,6 +309,14 @@ inline bool find_support(const Local& L, double bx0, double by0, double bz0, dou
     return found;
 }
 
+// Leaves the body to vanilla: only its flags say so.
+inline int32_t defer(const Columns& C, int32_t i, uint32_t deferred_flags) {
+    C.f[CP_FACTOR_H][i] = 1.0;
+    C.f[CP_FACTOR_V][i] = 1.0;
+    C.u[CP_FLAGS][i] = deferred_flags;
+    return 1;
+}
+
 // One body, one tick: everything between gravity and drag. Returns 1 when the
 // body is deferred to the vanilla code path (nothing but its flags written).
 inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_t mode, Local& L) {
@@ -336,10 +337,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
 
     // Non-finite or out-of-range state: vanilla handles it, nothing else is read.
     if (!inputs_within(x, y, z, vx, vy, vz, hw, h)) {
-        *fh = 1.0;
-        *fv = 1.0;
-        C.u[CP_FLAGS][i] = deferred_flags;
-        return 1;
+        return defer(C, i, deferred_flags);
     }
 
     const double x0 = x - hw, x1 = x + hw, y0 = y, y1 = y + h, z0 = z - hw, z1 = z + hw;
@@ -352,8 +350,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
         // item out (moveTowardsClosestSpace), which may make it move this tick.
         if (box_blocked(t, ifloor_bounded(x0 + EPS), ifloor_bounded(y0 + EPS), ifloor_bounded(z0 + EPS),
                         iceil_bounded(x1 - EPS) - 1, iceil_bounded(y1 - EPS) - 1, iceil_bounded(z1 - EPS) - 1)) {
-            C.u[CP_FLAGS][i] = deferred_flags;
-            return 1;
+            return defer(C, i, deferred_flags);
         }
         C.u[CP_FLAGS][i] = (flags & ~(CP_FLAG_DEFERRED | CP_FLAG_MOVED | CP_PHASE_MASK))
                 | CP_FLAG_HELD | next_phase | (may_change ? CP_FLAG_MOVED : 0u);
@@ -379,10 +376,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
     // At most MAX_CELLS^3 here, so the product cannot overflow.
     const int64_t cells = (int64_t) L.n[0] * L.n[1] * L.n[2];
     if (too_big | (cells > MAX_CELLS)) {
-        *fh = 1.0;
-        *fv = 1.0;
-        C.u[CP_FLAGS][i] = deferred_flags;
-        return 1;
+        return defer(C, i, deferred_flags);
     }
 
     // Gather. Anything not modelled exactly anywhere in the swept region
@@ -419,13 +413,21 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
             row = (((uint32_t) (L.lo[1] + cy) & 15u) << 8) | (((uint32_t) (L.lo[2] + cz) & 15u) << 4);
         }
     } else {
-        // n[2] * n[1] * n[0] == cells <= MAX_CELLS iterations, like the loop above.
+        // n[2] * n[1] * n[0] == cells <= MAX_CELLS iterations, like the loop above. A page is looked up once per
+        // row and section, and the first cell that defers the body ends it.
         for (int32_t cz = 0; cz < L.n[2]; cz++) {
             for (int32_t cy = 0; cy < L.n[1]; cy++) {
+                const uint8_t* row = nullptr;
                 for (int32_t cx = 0; cx < L.n[0]; cx++, k++) {
-                    const uint32_t c = terrain_cell(t, L.lo[0] + cx, L.lo[1] + cy, L.lo[2] + cz);
+                    const int32_t bx = L.lo[0] + cx, by = L.lo[1] + cy, bz = L.lo[2] + cz;
+                    if (cx == 0 || (bx & 15) == 0) {
+                        row = section_page(t, bx, by, bz);
+                    }
+                    const uint32_t c = row == nullptr ? CP_CELL_COMPLEX : page_cell(row, bx, by, bz);
+                    if (c == CP_CELL_COMPLEX) {
+                        return defer(C, i, deferred_flags);
+                    }
                     L.cell[k] = (uint8_t) c;
-                    any_complex |= c == CP_CELL_COMPLEX;
                     const bool solid = is_solid(c);
                     any_solid |= solid;
                     L.last_rank = solid ? k : L.last_rank;
@@ -434,10 +436,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
         }
     }
     if (any_complex) {
-        *fh = 1.0;
-        *fv = 1.0;
-        C.u[CP_FLAGS][i] = deferred_flags;
-        return 1;
+        return defer(C, i, deferred_flags);
     }
 
     // ItemEntity: noPhysics = !level.noCollision(this, box.deflate(1.0E-7)) -> moveTowardsClosestSpace
@@ -446,10 +445,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
             for (int32_t cy = ifloor_bounded(y0 + EPS); cy <= iceil_bounded(y1 - EPS) - 1; cy++) {
                 for (int32_t cx = ifloor_bounded(x0 + EPS); cx <= iceil_bounded(x1 - EPS) - 1; cx++) {
                     if (is_solid(L.at(cx, cy, cz))) {
-                        *fh = 1.0;
-                        *fv = 1.0;
-                        C.u[CP_FLAGS][i] = deferred_flags;
-                        return 1;
+                        return defer(C, i, deferred_flags);
                     }
                 }
             }
@@ -525,10 +521,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
                 ? L.at(support[0], ifloor_bounded(ny - ON_POS_LEGACY), support[2])
                 : L.at(ifloor_bounded(nx), ifloor_bounded(ny - ON_POS_LEGACY), ifloor_bounded(nz));
         if (c == CP_CELL_COMPLEX) {
-            *fh = 1.0;
-            *fv = 1.0;
-            C.u[CP_FLAGS][i] = deferred_flags;
-            return 1;
+            return defer(C, i, deferred_flags);
         }
     }
 
@@ -542,10 +535,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
             ? L.at(support[0], ifloor(below_y), support[2])
             : L.at(ifloor_bounded(nx), ifloor(below_y), ifloor_bounded(nz));
     if (below == CP_CELL_COMPLEX) {
-        *fh = 1.0;
-        *fv = 1.0;
-        C.u[CP_FLAGS][i] = deferred_flags;
-        return 1;
+        return defer(C, i, deferred_flags);
     }
     double factor_h = C.f[CP_DRAG_AIR_H][i];
     if (ground) {
@@ -565,14 +555,17 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
     }
     *fh = factor_h;
     *fv = C.f[CP_DRAG_V][i];
-    const bool pos_changed = (nx != x) | (ny != y) | (nz != z);
+    const uint32_t touching = (ground ? CP_FLAG_ON_GROUND : 0u)
+            | ((hit_x | hit_z) ? CP_FLAG_H_COLLISION : 0u)
+            | (v_coll ? CP_FLAG_V_COLLISION : 0u);
+    // One that only stopped touching something has news for its entity too.
+    const bool changed = (nx != x) | (ny != y) | (nz != z) | may_change
+            | ((flags & (CP_FLAG_ON_GROUND | CP_FLAG_H_COLLISION | CP_FLAG_V_COLLISION)) != touching);
     C.u[CP_FLAGS][i] = (flags & ~(CP_FLAG_OUT_MASK | CP_FLAG_ON_GROUND | CP_FLAG_GROUND_NO_BLOCKS | CP_PHASE_MASK))
             | next_phase
-            | (ground ? CP_FLAG_ON_GROUND : 0u)
+            | touching
             | (no_blocks ? CP_FLAG_GROUND_NO_BLOCKS : 0u)
-            | ((hit_x | hit_z) ? CP_FLAG_H_COLLISION : 0u)
-            | (v_coll ? CP_FLAG_V_COLLISION : 0u)
-            | ((pos_changed | may_change) ? CP_FLAG_MOVED : 0u);
+            | (changed ? CP_FLAG_MOVED : 0u);
     return 0;
 }
 

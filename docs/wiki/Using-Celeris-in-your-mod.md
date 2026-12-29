@@ -66,6 +66,10 @@ build for 1.21.10 also runs on Minecraft 1.21.5 and 1.21.6, for mods whose jar s
 
 | Package | What it is for |
 |---|---|
+| `settings` | A settings file declared once for NeoForge and Fabric, also readable before the loader has read it. |
+| `platform` and `util` | What the loader knows (mods, versions, folders), files written whole, and work split over the cores. |
+| `health` | Turns off the part of your mod that fails, instead of the game. |
+| `client` | Screens and OpenGL helpers. Never call it on a server. |
 | `core.memory` | Off-heap memory, and compression with zstd (or deflate for network packets). |
 | `core.concurrency` | `MpscRingBuffer`, a lock-free queue on off-heap memory. Many threads can add to it, and one thread reads from it. |
 | `framework.async` | `AsyncResultQueue`: hands results from worker threads to the game thread. |
@@ -77,6 +81,8 @@ build for 1.21.10 also runs on Minecraft 1.21.5 and 1.21.6, for mods whose jar s
 | `api.transit` | What a client needs to draw moving items. |
 | `network` | Compressed data for your own packets. Celeris has no network channel of its own. |
 | `physics` | Batch physics for many bodies, with a native C++ kernel or a Java kernel. |
+
+[MODULES.md](https://github.com/bichal/Celeris/blob/main/docs/MODULES.md) lists every class, and says which one does what.
 
 Most parts are used from one thread, normally the server or game thread. The examples say which thread each call belongs on.
 

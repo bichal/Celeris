@@ -38,6 +38,22 @@ native kernel is off by default and a mod opts in (see [Batch physics](#batch-ph
 computes block coordinates without undefined behaviour; measured against the build before those checks it is within
 about 3 % (see [Batch physics](#batch-physics)), which on a real server is lost in the rest of the tick.
 
+## What 0.4.5 changed
+
+Measured on 2026-12-29 with OpenJDK 21 on a shared 4 vCPU cloud machine, the Java kernel, one thread; the median of 11 runs of 100 ms after a
+second of warm-up, the code of 0.4.5-beta.2 against that of 0.4.5. Read differences under 20 % as a tie.
+
+| Job | Before | Now |
+|---|---|---|
+| Signals: a lever on and off in a sheet of 4,096 wires | 26,400 µs | 109 µs |
+| Pipes: breaking and placing a block in a net of 220 runs | 3.2 µs | 0.44 µs |
+| Pipes: telling a junction the connections it has | 12.9 µs | 0.04 µs |
+| Physics: a step of 4,096 items at rest | 237 µs | 158 µs |
+| Physics: a step of 4,096 items sliding | 679 µs | 492 µs |
+| Finding touching bodies: 20 in a batch with room for 65,536 | 55 to 67 µs | 2.5 µs |
+| Finding touching bodies: 4,096 spread out, or crowded | 2.4 and 2.6 ms | 2.3 and 2.7 ms (tie) |
+| Items: a tick of 200 full pipes | 32 µs | 33 µs (tie) |
+
 ## A real server
 
 ![Server tick time](https://raw.githubusercontent.com/bichal/Celeris/main/docs/media/benchmarks/ingame.png)
