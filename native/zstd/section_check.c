@@ -81,9 +81,9 @@ int main(int count, char **arguments) {
     (void) get_ints;
 
     Array world = array(LAYER + SECTIONS * SECTION, 2), original = array(LAYER + SECTIONS * SECTION, 2), back = array(LAYER + SECTIONS * SECTION, 2);
-    Array palette = array(256, 2), counts = array(256, 4), again = array(256, 4), light = array(LIGHT, 1), lit = array(LIGHT, 1);
+    Array palette = array(256, 2), counts = array(256, 4), again = array(256, 4), light = array(LIGHT, 1), lit = array(LIGHT, 1), other = array(LIGHT, 1);
     Array packed = array(SECTION, 1);
-    int64_t there = CALL(nativeCreate)(NULL, NULL), here = CALL(nativeCreate)(NULL, NULL);
+    int64_t there = CALL(nativeCreate)(NULL, NULL, 12345), here = CALL(nativeCreate)(NULL, NULL, 12345);
     CHECK(there != 0 && here != 0);
     for (round = 0; round < rounds; round++) {
         uint16_t *kinds = (uint16_t *) (void *) palette.data, *blocks = (uint16_t *) (void *) world.data;
@@ -96,6 +96,7 @@ int main(int count, char **arguments) {
             kinds[i] = (uint16_t) ((i * 211 + round * 7) % 60000);
         }
         uint32_t noise = 1 + next(40);
+        int32_t said[SECTIONS];
         memset(blocks, 0, LAYER * 2);
         for (int i = 0; i < SECTIONS * SECTION; i++) {
             blocks[LAYER + i] = (uint16_t) (next(noise) == 0 ? next((uint32_t) size) : (uint32_t) (i >> 9) % (uint32_t) size);
@@ -106,11 +107,26 @@ int main(int count, char **arguments) {
         }
         CALL(nativeStart)(ENV, NULL, there);
         for (int s = 0; s < SECTIONS; s++) {
-            CHECK(CALL(nativeWriteBlocks)(ENV, NULL, there, &world, LAYER + s * SECTION, &palette, size, &counts) == 0);
+            int32_t number = (int32_t) next(1 << 14);
+            CHECK(CALL(nativeFlag)(ENV, NULL, there, 1, s, s == 2) == (s == 2));
+            CHECK(CALL(nativeNumber)(ENV, NULL, there, 1, 14, number) == number);
+            said[s] = number;
+            int64_t hash = CALL(nativeTakeBlocks)(ENV, NULL, there, &world, LAYER + s * SECTION, &palette, size, &counts);
+            CHECK(hash != 0);
+            CHECK(CALL(nativeWriteBlocks)(ENV, NULL, there, &palette, size) == 0);
         }
         CALL(nativeGround)(ENV, NULL, there);
-        CHECK(CALL(nativeWriteLight)(ENV, NULL, there, 1, &world, LAYER, &light, 0) == 0);
-        CHECK(CALL(nativeWriteLight)(ENV, NULL, there, 0, &world, -1, &light, 0) == 0);
+        int64_t hash = CALL(nativeTakeLight)(ENV, NULL, there, &light, 0);
+        CHECK(CALL(nativeWriteLight)(ENV, NULL, there, 1, &world, LAYER) == 0);
+        CHECK(CALL(nativeTakeLight)(ENV, NULL, there, &light, 0) == hash);
+        CHECK(CALL(nativeWriteLight)(ENV, NULL, there, 0, &world, -1) == 0);
+        /* Other light, which the other end has from elsewhere, and then the first again, which stands on it. */
+        memcpy(other.data, light.data, LIGHT);
+        other.data[next(LIGHT)] ^= 1;
+        CHECK(CALL(nativeTakeLight)(ENV, NULL, there, &other, 0) != hash);
+        CALL(nativePassLight)(ENV, NULL, there);
+        CHECK(CALL(nativeTakeLight)(ENV, NULL, there, &light, 0) == hash);
+        CHECK(CALL(nativeWriteLight)(ENV, NULL, there, 0, &world, -1) == 0);
         CHECK(memcmp(world.data, original.data, (size_t) world.length * 2) == 0);
         int32_t written = CALL(nativeFinish)(ENV, NULL, there);
         CHECK(written > 0);
@@ -120,6 +136,8 @@ int main(int count, char **arguments) {
         CHECK(CALL(nativeOpen)(ENV, NULL, here, &coded, 0, written) == 0);
         memset(back.data, 0, LAYER * 2);
         for (int s = 0; s < SECTIONS; s++) {
+            CHECK(CALL(nativeFlag)(ENV, NULL, here, 0, s, 0) == (s == 2));
+            CHECK(CALL(nativeNumber)(ENV, NULL, here, 0, 14, 0) == said[s]);
             CHECK(CALL(nativeReadBlocks)(ENV, NULL, here, &back, LAYER + s * SECTION, &palette, size, &again, bits, &packed, 0) == 0);
         }
         CHECK(memcmp(back.data, original.data, (size_t) back.length * 2) == 0);
@@ -129,9 +147,13 @@ int main(int count, char **arguments) {
         CHECK(memcmp(lit.data, light.data, LIGHT) == 0);
         CHECK(CALL(nativeReadLight)(ENV, NULL, here, 0, &back, -1, &lit, 0) == 0);
         CHECK(memcmp(lit.data, light.data, LIGHT) == 0);
+        (void) CALL(nativeTakeLight)(ENV, NULL, here, &other, 0);
+        CALL(nativePassLight)(ENV, NULL, here);
+        CHECK(CALL(nativeReadLight)(ENV, NULL, here, 0, &back, -1, &lit, 0) == 0);
+        CHECK(memcmp(lit.data, light.data, LIGHT) == 0);
 
         /* Damaged, cut short, or never written by us, for a coder that has learnt from the same. */
-        int64_t victim = CALL(nativeCreate)(NULL, NULL);
+        int64_t victim = CALL(nativeCreate)(NULL, NULL, 12345);
         CHECK(victim != 0);
         for (int attempt = 0; attempt < 4; attempt++) {
             for (int i = 0; i < written && attempt > 0; i++) {
@@ -160,7 +182,7 @@ int main(int count, char **arguments) {
     }
     CALL(nativeFree)(ENV, NULL, there);
     CALL(nativeFree)(ENV, NULL, here);
-    Array *all[] = {&world, &original, &back, &palette, &counts, &again, &light, &lit, &packed};
+    Array *all[] = {&world, &original, &back, &palette, &counts, &again, &light, &lit, &other, &packed};
     for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
         free(all[i]->data);
     }

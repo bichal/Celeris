@@ -51,6 +51,25 @@ class StreamCompressionTest {
         return all.toByteArray();
     }
 
+    /** A flush that does not fit must not begin again for ever. */
+    @TestFactory
+    Stream<DynamicTest> anyRoomIsEnough() {
+        return each(format -> {
+            Random random = new Random(8);
+            for (int room = 1; room <= 70; room++) {
+                try (var there = StreamCompression.compressor(format, 3, 15); var here = StreamCompression.decompressor(format, 15)) {
+                    for (int size : new int[]{1, 0, 300, 2, 1000}) {
+                        byte[] piece = new byte[size];
+                        random.nextBytes(piece);
+                        byte[] small = through(buffer(piece, true), room, true, there::compress);
+                        assertTrue(small.length < size + 60, small.length + " bytes for " + size + " with room for " + room);
+                        assertArrayEquals(piece, through(buffer(small, true), 2000, true, here::decompress));
+                    }
+                }
+            }
+        });
+    }
+
     @TestFactory
     Stream<DynamicTest> everyPieceComesBackAtOnce() {
         return each(this::everyPieceComesBackAtOnce);

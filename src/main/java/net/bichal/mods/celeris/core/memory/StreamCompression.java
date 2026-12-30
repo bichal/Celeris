@@ -341,7 +341,15 @@ public final class StreamCompression {
 
     private static final class JdkCompressor implements Compressor {
 
+        /** With less room than this, a flush may never come to its end: it begins again each time that it was cut short. */
+        private static final int ROOM = 64;
+
         private final Deflater deflater;
+        /** For destinations with less room: from {@code restAt} on, what has not been given out yet. */
+        private byte[] rest;
+        private int restAt, restEnd;
+        /** Whether nothing comes after the rest. */
+        private boolean restIsAll;
         private boolean closed;
 
         JdkCompressor(int level) {
@@ -359,14 +367,41 @@ public final class StreamCompression {
             if (!dst.hasRemaining()) {
                 return false;
             }
+            if (restAt < restEnd) {
+                giveRest(dst);
+                if (restAt < restEnd) {
+                    return false;
+                }
+                if (restIsAll && !src.hasRemaining()) {
+                    return true;
+                }
+            }
             deflater.setInput(src);
-            while (dst.hasRemaining()) {
+            while (dst.remaining() >= ROOM) {
                 deflater.deflate(dst, Deflater.SYNC_FLUSH);
                 if (dst.hasRemaining()) {
                     return true;
                 }
             }
+            while (dst.hasRemaining()) {
+                if (rest == null) {
+                    rest = new byte[4 * ROOM];
+                }
+                restAt = 0;
+                restEnd = deflater.deflate(rest, 0, rest.length, Deflater.SYNC_FLUSH);
+                restIsAll = restEnd < rest.length;
+                giveRest(dst);
+                if (restIsAll && restAt == restEnd) {
+                    return true;
+                }
+            }
             return false;
+        }
+
+        private void giveRest(ByteBuffer dst) {
+            int size = Math.min(dst.remaining(), restEnd - restAt);
+            dst.put(rest, restAt, size);
+            restAt += size;
         }
 
         @Override

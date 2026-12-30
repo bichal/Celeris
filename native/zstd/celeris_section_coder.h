@@ -19,8 +19,8 @@
 extern "C" {
 #endif
 
-/* 0 when out of memory. */
-CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeCreate)(void *env, void *cls);
+/* 0 when out of memory. seed: for the hashes, so that nobody can make two sections that have the same. */
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeCreate)(void *env, void *cls, int64_t seed);
 CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativeFree)(void *env, void *cls, int64_t coder);
 
 /* Begins to write. */
@@ -32,20 +32,35 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeOpen)(
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeFinish)(void *env, void *cls, int64_t coder);
 CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTake)(void *env, void *cls, int64_t coder, void *out, int32_t at);
 
-/* The section at `from` of a char[] with its layer below before it. Writing, it holds places in the palette, and has the blocks
- * themselves afterwards. Reading, it gets the blocks, and `out` their places, packed as the game does. counts: how many of each
- * place. Not 0 if a place or a block is not in the palette. */
-CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteBlocks)(
+/* A yes or no of the caller, 0 or 1, in one of 16 contexts, which it is learnt in how likely that is; and a number as it is.
+ * Both return it. Reading, what is given is ignored. */
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeFlag)(
+        void *env, void *cls, int64_t coder, int32_t writes, int32_t context, int32_t value);
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeNumber)(
+        void *env, void *cls, int64_t coder, int32_t writes, int32_t bits, int32_t value);
+
+/* The section at `from` of a char[] with its layer below before it. Taken to be written, it holds places in the palette, and has
+ * the blocks themselves afterwards; that returns a hash of these, or 0 if a place is not in the palette. Then it can be written.
+ * Reading, it gets the blocks, and `out` their places, packed as the game does. counts: how many of each place. Not 0 if a
+ * block is not in the palette. */
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeBlocks)(
         void *env, void *cls, int64_t coder, void *world, int32_t from, void *palette, int32_t size, void *counts);
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteBlocks)(
+        void *env, void *cls, int64_t coder, void *palette, int32_t size);
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeReadBlocks)(
         void *env, void *cls, int64_t coder, void *world, int32_t from, void *palette, int32_t size, void *counts,
         int32_t bits, void *out, int32_t at);
 
 /* Below the next section of light it is dark. */
 CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativeGround)(void *env, void *cls, int64_t coder);
-/* 2048 bytes of light, two values in each, at `at` of a byte[]. from: where its blocks are in the char[], or -1. */
+/* 2048 bytes of light, two values in each, at `at` of a byte[], are taken, which returns a hash of them, or 0 if they are all
+ * the same or cannot be read. Then they are written, or passed over as light that the other end has from elsewhere.
+ * from: where its blocks are in the char[], or -1. */
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeLight)(
+        void *env, void *cls, int64_t coder, void *light, int32_t at);
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteLight)(
-        void *env, void *cls, int64_t coder, int32_t sky, void *world, int32_t from, void *light, int32_t at);
+        void *env, void *cls, int64_t coder, int32_t sky, void *world, int32_t from);
+CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativePassLight)(void *env, void *cls, int64_t coder);
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeReadLight)(
         void *env, void *cls, int64_t coder, int32_t sky, void *world, int32_t from, void *light, int32_t at);
 

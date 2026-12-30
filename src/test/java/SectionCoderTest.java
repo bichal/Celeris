@@ -35,13 +35,22 @@ class SectionCoderTest {
                 byte[] light = new byte[SectionCoder.LIGHT], lit = new byte[light.length];
                 random.nextBytes(light);
                 there.start();
-                there.writeBlocks(world, LAYER, palette, 5, counts);
+                assertTrue(there.flag(true, bits, true));
+                assertEquals(4321, there.number(true, 13, 4321));
+                long hash = there.takeBlocks(world, LAYER, palette, 5, counts);
+                assertNotEquals(0, hash);
+                there.writeBlocks(palette, 5);
                 there.ground();
-                there.writeLight(true, world, LAYER, light, 0);
-                there.writeLight(false, world, -1, light, 0);
+                long lights = there.takeLight(light, 0);
+                assertNotEquals(0, lights);
+                there.writeLight(true, world, LAYER);
+                assertEquals(lights, there.takeLight(light, 0));
+                there.writeLight(false, world, -1);
                 byte[] coded = there.finish(3);
 
                 here.open(coded, 3, coded.length - 3);
+                assertTrue(here.flag(false, bits, false));
+                assertEquals(4321, here.number(false, 13, 0));
                 int[] again = new int[5];
                 int each = 64 / bits;
                 byte[] packed = new byte[(SECTION + each - 1) / each * 8];
@@ -62,12 +71,35 @@ class SectionCoderTest {
         }
     }
 
+    /** The hash is that of the blocks, whatever the order of the palette, and of light that is not the same everywhere. */
+    @Test
+    void theSameIsTakenForTheSame() {
+        Random random = new Random(3);
+        try (SectionCoder coder = SectionCoder.create()) {
+            coder.start();
+            char[] places = places(random, 9), other = places.clone(), turned = {12, 59_999, 3, 500, 7};
+            for (int i = LAYER; i < other.length; i++) {
+                other[i] = (char) (4 - other[i]);
+            }
+            char[] changed = places.clone();
+            changed[LAYER + 100] = (char) ((changed[LAYER + 100] + 1) % 5);
+            long hash = coder.takeBlocks(places, LAYER, palette, 5, counts);
+            assertEquals(hash, coder.takeBlocks(other, LAYER, turned, 5, counts));
+            assertNotEquals(hash, coder.takeBlocks(changed, LAYER, palette, 5, counts));
+            byte[] light = new byte[SectionCoder.LIGHT];
+            assertEquals(0, coder.takeLight(light, 0));
+            light[2000] = 1;
+            assertNotEquals(0, coder.takeLight(light, 0));
+        }
+    }
+
     @Test
     void damageIsHarmless() {
         Random random = new Random(2);
         try (SectionCoder there = SectionCoder.create()) {
             there.start();
-            there.writeBlocks(places(random, 5), LAYER, palette, 5, counts);
+            there.takeBlocks(places(random, 5), LAYER, palette, 5, counts);
+            there.writeBlocks(palette, 5);
             byte[] good = there.finish(0);
             for (int round = 0; round < 200; round++) {
                 byte[] bad = good.clone();
@@ -86,15 +118,18 @@ class SectionCoderTest {
         char[] world = new char[LAYER + SECTION];
         byte[] light = new byte[SectionCoder.LIGHT];
         coder.start();
-        assertThrows(IndexOutOfBoundsException.class, () -> coder.writeBlocks(world, LAYER + 1, palette, 5, counts));
-        assertThrows(IndexOutOfBoundsException.class, () -> coder.writeBlocks(world, 0, palette, 5, counts));
-        assertThrows(IndexOutOfBoundsException.class, () -> coder.writeBlocks(world, LAYER, palette, 6, counts));
-        assertThrows(IllegalArgumentException.class, () -> coder.writeBlocks(world, LAYER, palette, 0, counts));
-        assertThrows(IndexOutOfBoundsException.class, () -> coder.writeLight(true, world, LAYER, light, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> coder.flag(true, 16, true));
+        assertThrows(IllegalArgumentException.class, () -> coder.number(true, 32, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> coder.takeBlocks(world, LAYER + 1, palette, 5, counts));
+        assertThrows(IndexOutOfBoundsException.class, () -> coder.takeBlocks(world, 0, palette, 5, counts));
+        assertThrows(IndexOutOfBoundsException.class, () -> coder.takeBlocks(world, LAYER, palette, 6, counts));
+        assertThrows(IllegalArgumentException.class, () -> coder.takeBlocks(world, LAYER, palette, 0, counts));
+        assertThrows(IndexOutOfBoundsException.class, () -> coder.takeLight(light, 1));
         assertThrows(IndexOutOfBoundsException.class, () -> coder.open(light, 1, light.length));
         assertThrows(IllegalArgumentException.class, () -> coder.readBlocks(world, LAYER, palette, 5, counts, 9, new byte[SECTION * 2], 0));
+        assertThrows(IllegalArgumentException.class, () -> coder.readBlocks(world, LAYER, new char[17], 17, new int[17], 4, new byte[SECTION], 0));
         world[LAYER + 5] = 5; // not in the palette
-        assertThrows(IllegalArgumentException.class, () -> coder.writeBlocks(world, LAYER, palette, 5, counts));
+        assertThrows(IllegalArgumentException.class, () -> coder.takeBlocks(world, LAYER, palette, 5, counts));
         coder.close();
         coder.close();
         assertThrows(IllegalStateException.class, coder::start);

@@ -6,7 +6,7 @@
 #
 #   cmake -S native/zstd -B build-native/zstd -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-native/zstd --config Release
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.24)
 project(celeris_zstd LANGUAGES C CXX)
 
 set(ZSTD_VERSION 1.5.7)

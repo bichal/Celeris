@@ -17,7 +17,7 @@
 namespace {
 
 enum : int { ROW = 16, LAYER = 256, SECTION = 4096, WITH_BELOW = LAYER + SECTION, LIGHT_BYTES = 2048 };
-enum : int { SEEN_LOG = 15, PICKS_LOG = 15, LIGHT_LOG = 14, NAMED = 30, MOST_KINDS = 1 << 16, MOST_IN = 8 << 20 };
+enum : int { SEEN_LOG = 15, PICKS_LOG = 15, LIGHT_LOG = 14, NAMED = 30, MOST_KINDS = 1 << 16, MOST_IN = 8 << 20, FLAGS = 16 };
 
 const uint8_t BIT_RATE[16] = {1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5};
 const uint8_t RATE[16] = {1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5};
@@ -40,6 +40,8 @@ struct Coder {
     uint16_t rows[128];
     uint32_t light_seen[1 << LIGHT_LOG];
     uint16_t light_sections[4], light_rows[512], light_values[1 << 12];
+    uint16_t flags[FLAGS];
+    uint64_t seed;
 
     /* The section in hand, over its layer below. */
     uint16_t blocks[WITH_BELOW];
@@ -72,6 +74,32 @@ CELERIS_INLINE int highest_bit(uint32_t value) {
 #else
     return 31 - __builtin_clz(value);
 #endif
+}
+
+CELERIS_INLINE uint64_t rotate(uint64_t value, int by) {
+    return value << by | value >> (64 - by);
+}
+
+/* Never 0. Four lanes, as many as a processor multiplies at once. size: a multiple of 32. */
+uint64_t hash_of(const void *data, size_t size, uint64_t seed) {
+    const uint64_t P1 = 0x9E3779B185EBCA87u, P2 = 0xC2B2AE3D27D4EB4Fu;
+    uint64_t lane[4] = {seed + P1, seed ^ P2, seed - P1, rotate(seed, 32) + P2};
+    const uint8_t *at = (const uint8_t *) data;
+    for (size_t i = 0; i < size; i += 32) {
+        for (int j = 0; j < 4; j++) {
+            uint64_t word;
+            memcpy(&word, at + i + 8 * (size_t) j, 8);
+            lane[j] = rotate(lane[j] + word * P2, 31) * P1;
+        }
+    }
+    uint64_t all = seed;
+    for (int j = 0; j < 4; j++) {
+        all = (all ^ (lane[j] ^ lane[j] >> 32) * P2) * P1;
+        all ^= all >> 29;
+    }
+    all *= P2;
+    all ^= all >> 32;
+    return all == 0 ? 1 : all;
 }
 
 /* A byte is held back until it is known whether a carry still reaches it. */
@@ -380,34 +408,17 @@ bool palette_of(void *env, Coder *c, void *array, int32_t size, uint16_t palette
 }
 
 template<bool WRITES>
-int32_t light_section(void *env, Coder *c, int32_t sky, void *world, int32_t from, void *light, int32_t at) {
-    if ((sky & ~1) != 0) {
-        return -1;
-    }
-    uint8_t two[LIGHT_BYTES];
-    if (WRITES) {
-        if (!region(env, GET_BYTES, light, at, LIGHT_BYTES, two)) {
-            return -1;
-        }
-        for (int i = 0; i < LIGHT_BYTES; i++) {
-            c->light[LAYER + 2 * i] = two[i] & 15;
-            c->light[LAYER + 2 * i + 1] = two[i] >> 4;
-        }
-    }
-    if (from >= 0 && !region(env, GET_CHARS, world, from - LAYER, WITH_BELOW, c->blocks)) {
+int32_t light_section(void *env, Coder *c, int32_t sky, void *world, int32_t from) {
+    if ((sky & ~1) != 0 || (from >= 0 && !region(env, GET_CHARS, world, from - LAYER, WITH_BELOW, c->blocks))) {
         return -1;
     }
     code_light<WRITES>(c, (uint32_t) sky, from >= 0);
-    if (!WRITES) {
-        for (int i = 0; i < LIGHT_BYTES; i++) {
-            two[i] = (uint8_t) (c->light[LAYER + 2 * i] | c->light[LAYER + 2 * i + 1] << 4);
-        }
-        if (!region(env, SET_BYTES, light, at, LIGHT_BYTES, two)) {
-            return -1;
-        }
-    }
-    memcpy(c->light, c->light + SECTION, LAYER);
     return 0;
+}
+
+/* The next section stands on this one. */
+void up(Coder *c) {
+    memcpy(c->light, c->light + SECTION, LAYER);
 }
 
 Coder *of(int64_t coder) {
@@ -418,7 +429,7 @@ Coder *of(int64_t coder) {
 
 extern "C" {
 
-CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeCreate)(void *, void *) {
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeCreate)(void *, void *, int64_t seed) {
     Coder *c = (Coder *) calloc(1, sizeof(Coder));
     if (c == NULL) {
         return 0;
@@ -429,6 +440,8 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeCreate)(void
     for (int i = 0; i < 1 << LIGHT_LOG; i++) {
         c->light_seen[i] = 2048u << 10 | 512u << 22;
     }
+    c->seed = (uint64_t) seed;
+    fill(c->flags, FLAGS, 2048);
     fill(c->picks, 1 << PICKS_LOG, 375);
     fill(c->rows, 128, 2048);
     fill(c->light_sections, 4, 2048);
@@ -503,12 +516,49 @@ CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTake)(void *env
     }
 }
 
-CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteBlocks)(
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeFlag)(
+        void *, void *, int64_t coder, int32_t writes, int32_t context, int32_t value) {
+    Coder *c = of(coder);
+    uint16_t *flag = &c->flags[context & (FLAGS - 1)];
+    bool is;
+    if (writes) {
+        End<true> end(c);
+        is = end.code(flag, value != 0);
+        end.done();
+    } else {
+        End<false> end(c);
+        is = end.code(flag, false);
+        end.done();
+    }
+    return is ? 1 : 0;
+}
+
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeNumber)(
+        void *, void *, int64_t coder, int32_t writes, int32_t bits, int32_t value) {
+    Coder *c = of(coder);
+    uint32_t read = 0;
+    for (int bit = (bits < 31 ? bits : 31) - 1; bit >= 0; bit--) {
+        bool is = ((uint32_t) value >> bit & 1u) != 0;
+        if (writes) {
+            End<true> end(c);
+            is = end.code(32768u, is);
+            end.done();
+        } else {
+            End<false> end(c);
+            is = end.code(32768u, false);
+            end.done();
+        }
+        read = read << 1 | (is ? 1u : 0u);
+    }
+    return (int32_t) read;
+}
+
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeBlocks)(
         void *env, void *, int64_t coder, void *world, int32_t from, void *palette_array, int32_t size, void *counts_array) {
     Coder *c = of(coder);
     uint16_t palette[256];
     if (!palette_of(env, c, palette_array, size, palette) || !region(env, GET_CHARS, world, from - LAYER, WITH_BELOW, c->blocks)) {
-        return -1;
+        return 0;
     }
     uint32_t some[4][256] = {{0}}, counts[256], bad = 0;
     for (int at = LAYER; at < WITH_BELOW; at++) {
@@ -519,13 +569,26 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteBlocks)
         c->blocks[at] = palette[place];
     }
     if (bad) {
-        return -1;
+        return 0;
     }
     for (int i = 0; i < 256; i++) {
         counts[i] = some[0][i] + some[1][i] + some[2][i] + some[3][i];
     }
+    if (!region(env, SET_CHARS, world, from, SECTION, c->blocks + LAYER) || !region(env, SET_INTS, counts_array, 0, size, counts)) {
+        return 0;
+    }
+    return (int64_t) hash_of(c->blocks + LAYER, SECTION * sizeof *c->blocks, c->seed);
+}
+
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteBlocks)(
+        void *env, void *, int64_t coder, void *palette_array, int32_t size) {
+    Coder *c = of(coder);
+    uint16_t palette[256];
+    if (!palette_of(env, c, palette_array, size, palette)) {
+        return -1;
+    }
     code_blocks<true>(c, palette, size);
-    return region(env, SET_CHARS, world, from, SECTION, c->blocks + LAYER) && region(env, SET_INTS, counts_array, 0, size, counts) ? 0 : -1;
+    return 0;
 }
 
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeReadBlocks)(
@@ -533,7 +596,7 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeReadBlocks)(
         int32_t bits, void *out, int32_t at) {
     Coder *c = of(coder);
     uint16_t palette[256];
-    if (bits < 4 || bits > 8 || !palette_of(env, c, palette_array, size, palette)
+    if (bits < 4 || bits > 8 || size > 1 << bits || !palette_of(env, c, palette_array, size, palette)
             || !region(env, GET_CHARS, world, from - LAYER, LAYER, c->blocks)) {
         return -1;
     }
@@ -555,14 +618,45 @@ CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativeGround)(void *,
     memset(of(coder)->light, 0, LAYER);
 }
 
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeLight)(void *env, void *, int64_t coder, void *light, int32_t at) {
+    Coder *c = of(coder);
+    uint8_t two[LIGHT_BYTES];
+    if (!region(env, GET_BYTES, light, at, LIGHT_BYTES, two)) {
+        return 0;
+    }
+    for (int i = 0; i < LIGHT_BYTES; i++) {
+        c->light[LAYER + 2 * i] = two[i] & 15;
+        c->light[LAYER + 2 * i + 1] = two[i] >> 4;
+    }
+    /* All the same: each byte is as the next. */
+    return memcmp(two, two + 1, LIGHT_BYTES - 1) == 0 ? 0 : (int64_t) hash_of(two, LIGHT_BYTES, ~c->seed);
+}
+
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeWriteLight)(
-        void *env, void *, int64_t coder, int32_t sky, void *world, int32_t from, void *light, int32_t at) {
-    return light_section<true>(env, of(coder), sky, world, from, light, at);
+        void *env, void *, int64_t coder, int32_t sky, void *world, int32_t from) {
+    if (light_section<true>(env, of(coder), sky, world, from) != 0) {
+        return -1;
+    }
+    up(of(coder));
+    return 0;
+}
+
+CELERIS_JNIEXPORT void CELERIS_JNICALL CELERIS_SECTION_JNI(nativePassLight)(void *, void *, int64_t coder) {
+    up(of(coder));
 }
 
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeReadLight)(
         void *env, void *, int64_t coder, int32_t sky, void *world, int32_t from, void *light, int32_t at) {
-    return light_section<false>(env, of(coder), sky, world, from, light, at);
+    Coder *c = of(coder);
+    if (light_section<false>(env, c, sky, world, from) != 0) {
+        return -1;
+    }
+    uint8_t two[LIGHT_BYTES];
+    for (int i = 0; i < LIGHT_BYTES; i++) {
+        two[i] = (uint8_t) (c->light[LAYER + 2 * i] | c->light[LAYER + 2 * i + 1] << 4);
+    }
+    up(c);
+    return region(env, SET_BYTES, light, at, LIGHT_BYTES, two) ? 0 : -1;
 }
 
 } // extern "C"
