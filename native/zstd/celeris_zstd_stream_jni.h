@@ -1,8 +1,9 @@
 /* JNI entry points for zstd streams: one frame that goes on for as long as a
  * connection does, so that each piece is compressed against those before it.
  * Same rules as celeris_zstd_jni.h: no jni.h. Buffers are direct ByteBuffers,
- * whose address comes from the JNIEnv function table by the index that the JNI
- * specification fixes for it (GetDirectBufferAddress 230).
+ * whose address and capacity come from the JNIEnv function table by the indices
+ * that the JNI specification fixes for them (GetDirectBufferAddress 230,
+ * GetDirectBufferCapacity 231).
  *
  * Bound by net.bichal.mods.celeris.core.memory.ZstdStreamJniBinding.
  */

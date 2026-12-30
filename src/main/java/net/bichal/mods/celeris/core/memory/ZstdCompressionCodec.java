@@ -128,11 +128,15 @@ public final class ZstdCompressionCodec implements CompressionCodec {
             case 24 -> "header of literals block is wrong";
             case 30, 32 -> "dictionary corrupted or wrong";
             case 40, 41, 42 -> "unsupported or out-of-bound parameter";
+            case 50 -> "buffer stability condition not respected";
+            case 60 -> "wrong stage";
             case 64 -> "allocation error: not enough memory";
             case 66 -> "workspace too small";
             case 70 -> "destination buffer is too small";
             case 72 -> "source size is wrong";
             case 74 -> "destination buffer is null";
+            case 80 -> "no forward progress: destination full";
+            case 82 -> "no forward progress: input empty";
             default -> "error";
         };
     }

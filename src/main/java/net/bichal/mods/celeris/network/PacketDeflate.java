@@ -66,7 +66,9 @@ public final class PacketDeflate {
                 byte[] source = new byte[packed], data = new byte[size];
                 in.getBytes(in.readerIndex(), source);
                 written = NativeDeflate.decompress(source, 0, packed, data, 0, size);
-                out.setBytes(0, data);
+                if (written == size) {
+                    out.setBytes(0, data);
+                }
             }
         } finally {
             if (written != size) {

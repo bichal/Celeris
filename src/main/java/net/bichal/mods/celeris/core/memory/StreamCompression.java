@@ -5,7 +5,11 @@ import net.bichal.mods.celeris.util.LoadFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
+import java.nio.ReadOnlyBufferException;
+import java.util.Objects;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
@@ -25,7 +29,8 @@ import java.util.zip.Inflater;
  *
  * <p>Both ends have to use the same {@link Format}: {@link Format#DEFLATE} works everywhere, and {@link Format#ZSTD} where
  * {@link #isAvailable} says so. Neither says what is wrong with a stream after an error: both ends have to begin again.
- * A stream is for one thread at a time, and holds native memory until it is closed.
+ * A stream holds native memory until it is closed (or collected as a backstop), and serializes calls so concurrent use or
+ * close cannot corrupt native state.
  */
 public final class StreamCompression {
 
@@ -33,6 +38,9 @@ public final class StreamCompression {
 
     /** How far back a stream may look, as a power of two: 1 KB to 8 MB. */
     public static final int MIN_WINDOW_LOG = 10, MAX_WINDOW_LOG = 23;
+
+    /** Maximum temporary direct buffer size when copying heap buffers to or from native zstd. */
+    private static final int BOUNCE_LIMIT = 256 << 10;
 
     public enum Format {
         /** Native zstd. */
@@ -80,8 +88,13 @@ public final class StreamCompression {
         static final boolean AVAILABLE = probe();
     }
 
+    private static final class Cleaning {
+        static final Cleaner CLEANER = Cleaner.create();
+    }
+
     /** Whether this computer can read and write a format. */
     public static boolean isAvailable(Format format) {
+        Objects.requireNonNull(format, "format");
         return format == Format.DEFLATE || Zstd.AVAILABLE;
     }
 
@@ -90,6 +103,7 @@ public final class StreamCompression {
      * @param windowLog how far back it looks, as a power of two. Memory is reserved for it on both ends
      */
     public static Compressor compressor(Format format, int level, int windowLog) {
+        Objects.requireNonNull(format, "format");
         checkWindow(windowLog);
         if (level < 1 || level > 22) {
             throw new IllegalArgumentException("level " + level + ", not 1 to 22");
@@ -103,6 +117,7 @@ public final class StreamCompression {
 
     /** @param maxWindowLog the largest window accepted: a stream with a larger one is refused before memory is reserved for it */
     public static Decompressor decompressor(Format format, int maxWindowLog) {
+        Objects.requireNonNull(format, "format");
         checkWindow(maxWindowLog);
         if (format == Format.DEFLATE) {
             return new JdkDecompressor();
@@ -114,6 +129,15 @@ public final class StreamCompression {
     private static void checkWindow(int windowLog) {
         if (windowLog < MIN_WINDOW_LOG || windowLog > MAX_WINDOW_LOG) {
             throw new IllegalArgumentException("window log " + windowLog + ", not " + MIN_WINDOW_LOG + " to " + MAX_WINDOW_LOG);
+        }
+    }
+
+    private static void checkWritable(ByteBuffer src, ByteBuffer dst) {
+        if (src == dst) {
+            throw new IllegalArgumentException("src and dst must not be the same buffer");
+        }
+        if (dst.isReadOnly()) {
+            throw new ReadOnlyBufferException();
         }
     }
 
@@ -149,22 +173,54 @@ public final class StreamCompression {
 
     private static final class ZstdStream implements Compressor, Decompressor {
 
-        private final boolean compresses;
-        private long context;
+        /** Owns the native pointer and its lock so the Cleaner never references the outer stream or races with native calls. */
+        private static final class State implements Runnable {
+            final boolean compresses;
+            long context;
+            boolean failed;
+            boolean pendingOut;
+
+            State(boolean compresses, long context) {
+                this.compresses = compresses;
+                this.context = context;
+            }
+
+            @Override
+            public synchronized void run() {
+                long last = context;
+                context = 0L;
+                if (last == 0L) {
+                    return;
+                }
+                if (compresses) {
+                    ZstdJniBinding.INSTANCE.freeCCtx(last);
+                } else {
+                    ZstdJniBinding.INSTANCE.freeDCtx(last);
+                }
+            }
+        }
+
+        private final State state;
+        private final Cleaner.Cleanable cleanable;
 
         ZstdStream(boolean compresses, long context) {
             if (context == 0L) {
                 throw new OutOfMemoryError("Celeris: no native memory for a zstd stream");
             }
-            this.compresses = compresses;
-            this.context = context;
+            this.state = new State(compresses, context);
+            try {
+                this.cleanable = Cleaning.CLEANER.register(this, state);
+            } catch (Throwable t) {
+                state.run();
+                throw t;
+            }
         }
 
         private long open() {
-            if (context == 0L) {
+            if (state.context == 0L) {
                 throw closed();
             }
-            return context;
+            return state.context;
         }
 
         @Override
@@ -178,57 +234,108 @@ public final class StreamCompression {
         }
 
         private boolean run(ByteBuffer src, ByteBuffer dst) {
-            long stream = open();
-            if (dst.isReadOnly()) {
-                throw new java.nio.ReadOnlyBufferException();
+            Objects.requireNonNull(src, "src");
+            Objects.requireNonNull(dst, "dst");
+            try {
+                synchronized (state) {
+                    long stream = open();
+                    checkWritable(src, dst);
+                    if (state.failed) {
+                        throw failed();
+                    }
+                    if (!dst.hasRemaining()) {
+                        return false;
+                    }
+                    if (!state.compresses && !src.hasRemaining() && !state.pendingOut) {
+                        return true;
+                    }
+                    if (!src.isDirect() || !dst.isDirect()) {
+                        return copied(stream, src, dst);
+                    }
+                    return step(stream, src, dst);
+                }
+            } finally {
+                Reference.reachabilityFence(this);
             }
-            if (!src.isDirect() || !dst.isDirect()) {
-                return copied(src, dst);
-            }
-            long done = compresses
+        }
+
+        private boolean step(long stream, ByteBuffer src, ByteBuffer dst) {
+            long done = state.compresses
                     ? ZstdStreamJniBinding.nativeCompress(stream, src, src.position(), src.remaining(), dst, dst.position(), dst.remaining())
                     : ZstdStreamJniBinding.nativeDecompress(stream, src, src.position(), src.remaining(), dst, dst.position(), dst.remaining());
             if (done < 0) {
-                throw new IllegalStateException("Celeris zstd stream failed: " + ZstdCompressionCodec.errorName((int) -done) + " (zstd error " + -done + ")");
+                state.failed = true;
+                int code = (int) -done;
+                throw new IllegalStateException("Celeris zstd stream failed: " + ZstdCompressionCodec.errorName(code) + " (zstd error " + code + ")");
             }
             src.position(src.position() + (int) (done >>> 32));
             dst.position(dst.position() + (int) done);
             // Full to the last byte: whether there is more, only another call can tell.
-            return !src.hasRemaining() && dst.hasRemaining();
+            boolean all = !src.hasRemaining() && dst.hasRemaining();
+            state.pendingOut = !all;
+            return all;
         }
 
-        /** Native code only reaches direct memory. */
-        private boolean copied(ByteBuffer src, ByteBuffer dst) {
-            ByteBuffer from = src.isDirect() ? src : ByteBuffer.allocateDirect(src.remaining()).put(src.duplicate()).flip();
-            ByteBuffer to = dst.isDirect() ? dst : ByteBuffer.allocateDirect(dst.remaining());
-            int start = from.position();
-            boolean all = run(from, to);
-            if (from != src) {
-                src.position(src.position() + from.position() - start);
+        /** Native code only reaches direct memory; bounded bounce buffers avoid OOM on large heap buffers. */
+        private boolean copied(long stream, ByteBuffer src, ByteBuffer dst) {
+            int origSrcPos = src.position(), origDstPos = dst.position();
+            ByteBuffer from = src.isDirect() ? src : ByteBuffer.allocateDirect(Math.min(src.remaining(), BOUNCE_LIMIT)).limit(0);
+            ByteBuffer to = dst.isDirect() ? dst : ByteBuffer.allocateDirect(Math.min(dst.remaining(), BOUNCE_LIMIT));
+            try {
+                boolean all;
+                do {
+                    if (from != src && !from.hasRemaining() && src.hasRemaining()) {
+                        int take = Math.min(src.remaining(), from.capacity());
+                        from.clear().limit(take);
+                        ByteBuffer slice = src.duplicate();
+                        slice.limit(slice.position() + take);
+                        from.put(slice).flip();
+                        src.position(src.position() + take);
+                    }
+                    if (to != dst) {
+                        to.clear().limit(Math.min(dst.remaining(), to.capacity()));
+                    }
+                    int fromRemBefore = from.remaining();
+                    int toPosBefore = to.position();
+                    all = step(stream, from, to);
+                    int wrote = to.position() - toPosBefore;
+                    if (to != dst) {
+                        dst.put(to.flip());
+                    }
+                    if (!all && from.remaining() == fromRemBefore && wrote == 0) {
+                        break;
+                    }
+                } while (dst.hasRemaining() && (!all || src.hasRemaining()));
+                if (from != src && from.hasRemaining()) {
+                    src.position(src.position() - from.remaining());
+                }
+                boolean finished = !src.hasRemaining() && dst.hasRemaining() && all;
+                state.pendingOut = !finished;
+                return finished;
+            } catch (RuntimeException | Error e) {
+                src.position(origSrcPos);
+                dst.position(origDstPos);
+                throw e;
             }
-            if (to != dst) {
-                dst.put(to.flip());
-            }
-            return all;
         }
 
         @Override
         public long memory() {
-            return compresses ? ZstdStreamJniBinding.nativeCompressorSize(open()) : ZstdStreamJniBinding.nativeDecompressorSize(open());
+            try {
+                synchronized (state) {
+                    long stream = open();
+                    return state.compresses
+                            ? ZstdStreamJniBinding.nativeCompressorSize(stream)
+                            : ZstdStreamJniBinding.nativeDecompressorSize(stream);
+                }
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         @Override
         public void close() {
-            long last = context;
-            context = 0L;
-            if (last == 0L) {
-                return;
-            }
-            if (compresses) {
-                ZstdJniBinding.INSTANCE.freeCCtx(last);
-            } else {
-                ZstdJniBinding.INSTANCE.freeDCtx(last);
-            }
+            cleanable.clean();
         }
     }
 
@@ -242,9 +349,15 @@ public final class StreamCompression {
         }
 
         @Override
-        public boolean compress(ByteBuffer src, ByteBuffer dst) {
+        public synchronized boolean compress(ByteBuffer src, ByteBuffer dst) {
+            Objects.requireNonNull(src, "src");
+            Objects.requireNonNull(dst, "dst");
             if (closed) {
                 throw closed();
+            }
+            checkWritable(src, dst);
+            if (!dst.hasRemaining()) {
+                return false;
             }
             deflater.setInput(src);
             while (dst.hasRemaining()) {
@@ -257,12 +370,18 @@ public final class StreamCompression {
         }
 
         @Override
-        public long memory() {
+        public synchronized long memory() {
+            if (closed) {
+                throw closed();
+            }
             return 268 << 10; // zlib.h: (1 << 17) + (1 << 17), and a few more
         }
 
         @Override
-        public void close() {
+        public synchronized void close() {
+            if (closed) {
+                return;
+            }
             closed = true;
             deflater.end();
         }
@@ -272,35 +391,58 @@ public final class StreamCompression {
 
         private final Inflater inflater = new Inflater(true);
         private boolean closed;
+        private boolean failed;
 
         @Override
-        public boolean decompress(ByteBuffer src, ByteBuffer dst) {
+        public synchronized boolean decompress(ByteBuffer src, ByteBuffer dst) {
+            Objects.requireNonNull(src, "src");
+            Objects.requireNonNull(dst, "dst");
             if (closed) {
                 throw closed();
             }
+            checkWritable(src, dst);
+            if (failed) {
+                throw failed();
+            }
+            if (!dst.hasRemaining()) {
+                return false;
+            }
+            int origSrcPos = src.position(), origDstPos = dst.position();
             inflater.setInput(src);
             try {
                 while (dst.hasRemaining()) {
                     if (inflater.inflate(dst) == 0 && dst.hasRemaining()) {
-                        if (src.hasRemaining()) { // the stream says that it ends, or wants a dictionary
+                        if (src.hasRemaining() || inflater.finished() || inflater.needsDictionary()) {
+                            failed = true;
+                            src.position(origSrcPos);
+                            dst.position(origDstPos);
                             throw new IllegalStateException("Celeris deflate stream failed: malformed input");
                         }
                         return true;
                     }
                 }
             } catch (DataFormatException e) {
+                failed = true;
+                src.position(origSrcPos);
+                dst.position(origDstPos);
                 throw new IllegalStateException("Celeris deflate stream failed: malformed input", e);
             }
             return false;
         }
 
         @Override
-        public long memory() {
+        public synchronized long memory() {
+            if (closed) {
+                throw closed();
+            }
             return 44 << 10;
         }
 
         @Override
-        public void close() {
+        public synchronized void close() {
+            if (closed) {
+                return;
+            }
             closed = true;
             inflater.end();
         }
@@ -308,5 +450,9 @@ public final class StreamCompression {
 
     private static IllegalStateException closed() {
         return new IllegalStateException("this stream has been closed");
+    }
+
+    private static IllegalStateException failed() {
+        return new IllegalStateException("Celeris stream failed earlier: start a new one");
     }
 }
