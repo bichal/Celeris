@@ -10,7 +10,8 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 ### Added
 
 - `core.memory.StreamCompression`: compression that remembers the pieces before, for connections and anything else that is read in the
-  order it was written. Native zstd streams, or the JDK's deflate where there is no library; the reader says how large a window it allows.
+  order it was written. Native zstd streams, or the JDK's deflate where there is no library; the reader says how large a window it allows. Its tables are no larger
+  than the window has use for, and it can be closed from any thread at any time.
 
 ## [0.4.5] - 2026-12-29
 
