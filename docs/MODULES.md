@@ -46,6 +46,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | Compress what this computer alone reads | `BufferCodec`, or `CelerisCodecs.compressionCodec` for handles |
 | Compress what goes over the network | `PayloadCompression.compress`; `CelerisCodecs.wireCodec` for handles. Always deflate |
 | Deflate an array | `HeapDeflate.deflateIfSmaller`, `inflateExactly` |
+| Compress pieces that are read in order, as in a connection | `StreamCompression.compressor`, `decompressor` |
 | Deflate a stream that is written whole | `DeflateStreams` |
 | Head saved data with a version | `StateFormat` |
 | Add, scale or search many numbers | `VectorOperations` |
@@ -219,6 +220,8 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `ZstdBinding` | Package interface for the libzstd calls with pointers as longs. | `createCCtx` / `freeCCtx`, `createDCtx` / `freeDCtx`: contexts<br>`compress` / `decompress`: raw libzstd results |
 | `ZstdJniBinding` | `ZstdBinding` over JNI, no launch flag needed.<br>*Keeps:* the loaded library.<br>*If it fails:* class init throws where there is no library. | `INSTANCE`: singleton<br>native methods mirroring `ZstdBinding` |
 | `ZstdFfmBinding` | `ZstdBinding` over FFM downcalls (`ffm` source set), loaded by name.<br>*Keeps:* method handles and a global-arena library lookup.<br>*If it fails:* missing library or symbol throws at class init. | `compress` / `decompress`: `ZSTD_compressCCtx` / `ZSTD_decompressDCtx`<br>context create/free downcalls |
+| `StreamCompression` | Streams whose pieces are compressed against those before, in zstd or the JDK's raw deflate.<br>*Thread:* one per stream.<br>*Keeps:* native memory until `close`.<br>*If it fails:* `isAvailable` is false without the library; damaged data or a window over the limit throws `IllegalStateException`. | `compressor`: level 1-22 and window<br>`decompressor`: largest window accepted<br>`compress` / `decompress`: false while the destination is full<br>`memory`: bytes held |
+| `ZstdStreamJniBinding` | JNI declarations for zstd streams on direct buffers; no argument checks.<br>*If it fails:* `UnsatisfiedLinkError` at class load. | create and size of each end<br>`nativeCompress` / `nativeDecompress`: bytes read and written in one long |
 | `ZstdLibrary` | Locates the bundled libzstd for both bindings and libdeflate. | `fileName`: per OS<br>`path`: extracts from the jar |
 | `NativeContextPool` | Lock-free bounded pool of native context pointers.<br>*Keeps:* idle contexts until `clear()` or exit.<br>*If it fails:* factory returning 0 throws `OutOfMemoryError`; a full pool frees the returned context. | `acquire` / `release`: borrow and return<br>`clear`: free idle<br>`defaultCapacity`: 4 to 16 |
 | `NativeDeflate` | Whole-buffer zlib-format deflate through libdeflate.<br>*Thread:* any.<br>*Keeps:* static pools of compressors per level and decompressors.<br>*If it fails:* `available()` is false (no library, compat mode, `-Dceleris.deflate=java`); callers use the JDK. | `available`: probe result<br>`bound`: worst-case size<br>`compress`: arrays or addresses, 0 if it does not fit<br>`decompress`: size, `BAD_DATA` or `NO_SPACE` |
@@ -487,6 +490,9 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `celeris_zstd_jni.h` | Export macros and prototypes of the zstd shim. | `CELERIS_JNI`: mangled name prefix |
 | `celeris_deflate_jni.c` | JNI shim over libdeflate for `DeflateJniBinding`, on addresses and on Java arrays in place.<br>*Keeps:* compressors and decompressors, freed from Java. | `nativeCompress / nativeDecompress`: zlib format by address<br>`nativeCompressArray / nativeDecompressArray`: critical array access via JNIEnv table<br>`lock_array / unlock_array`: indices 222 and 223 |
 | `celeris_deflate_jni.h` | Prototypes and error codes of the deflate shim. | `CELERIS_DEFLATE_BAD_DATA / NO_SPACE / NO_ARRAY`: -1, -2, -3 |
+| `celeris_zstd_stream_jni.c` | JNI shim for zstd streams, on direct ByteBuffers. | `nativeCreateCompressor / nativeCreateDecompressor`: with their window<br>`nativeCompress`: flushes each piece<br>`address`: JNIEnv index 230 |
+| `celeris_zstd_stream_jni.h` | Prototypes of the stream shim. | `CELERIS_ZSTD_STREAM_JNI`: mangled name prefix |
+| `stream_check.c` | CTest: pieces come back through small destinations, later ones smaller, and bad data or windows are refused. | `main` |
 | `version_check.c` | CTest: pinned zstd version and round trips by name and JNI. | `ffm_round_trips`: levels 1-22<br>`jni_round_trips`: context reuse and error return |
 | `deflate_check.c` | CTest: deflate shim round trips with a fake JNIEnv table. | `main`: levels 1-9, by address and by array, bad-input cases |
 
@@ -556,6 +562,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `SegmentedGraphEditsTest` | Proves the graph matches the oracle after every place, break and rewire on a 9x9 grid over 40 seeds. |
 | `SegmentedGraphMutationTest` | Any change to a network leaves the segments that building it at once would, and the others untouched. |
 | `SquarePoolTest` | Squares never overlap, and all come back as one. |
+| `StreamCompressionTest` | Proves both stream formats give back every piece through any buffers, remember earlier ones, and refuse damage, oversized windows and use after close. |
 | `TerrainQueryTest` | Proves the support query finds the nearest cube below, and modelled terrain stops at complex, unloaded and out-of-snapshot cells. |
 | `TransitClientSyncTest` | Proves the client item table matches the server simulation every tick in progress, order and count with no orphans, and that deltas take under a tenth of the bytes of streamed positions. |
 | `TransitDeltaTest` | Proves delta encode and decode are exact, the writer refuses bad input, truncated and corrupt messages are dropped whole, size guards hold, and motion interpolates. |

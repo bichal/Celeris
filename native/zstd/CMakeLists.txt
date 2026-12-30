@@ -75,7 +75,7 @@ endif()
 # name. Nothing else is exported, so nothing else is kept. Without pthread, it needs nothing newer than glibc 2.14.
 set(ZSTD_EXPORTS ZSTD_versionNumber ZSTD_createCCtx ZSTD_freeCCtx ZSTD_createDCtx ZSTD_freeDCtx ZSTD_compressCCtx
         ZSTD_decompressDCtx)
-add_library(celeris_zstd SHARED celeris_zstd_jni.c celeris_deflate_jni.c)
+add_library(celeris_zstd SHARED celeris_zstd_jni.c celeris_zstd_stream_jni.c celeris_deflate_jni.c)
 target_link_libraries(celeris_zstd PRIVATE libzstd_static libdeflate_static)
 target_include_directories(celeris_zstd PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
 # The names the CI collects: libzstd.so, zstd.dll, libzstd.dylib.
@@ -110,3 +110,7 @@ add_executable(deflate_check deflate_check.c)
 target_link_libraries(deflate_check PRIVATE celeris_zstd)
 target_include_directories(deflate_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME deflate COMMAND deflate_check)
+add_executable(stream_check stream_check.c)
+target_link_libraries(stream_check PRIVATE celeris_zstd)
+target_include_directories(stream_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME stream COMMAND stream_check)
