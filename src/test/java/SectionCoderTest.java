@@ -62,6 +62,14 @@ class SectionCoderTest {
                     long word = java.nio.ByteBuffer.wrap(packed).getLong(i / each * 8);
                     assertEquals(places[LAYER + i], word >>> i % each * bits & (1 << bits) - 1);
                 }
+                char[] unpacked = new char[world.length];
+                assertTrue(SectionCoder.unpack(packed, 0, bits, 5, unpacked, LAYER));
+                assertArrayEquals(places, unpacked);
+                assertFalse(SectionCoder.unpack(packed, 0, bits, 3, unpacked, LAYER), "places out of the palette");
+                if (64 % bits != 0) {
+                    packed[80] |= (byte) 0x80;
+                    assertFalse(SectionCoder.unpack(packed, 0, bits, 5, unpacked, LAYER), "something in between");
+                }
                 here.ground();
                 here.readLight(true, back, LAYER, lit, 0);
                 assertArrayEquals(light, lit);
@@ -125,6 +133,8 @@ class SectionCoderTest {
         assertThrows(IndexOutOfBoundsException.class, () -> coder.takeBlocks(world, LAYER, palette, 6, counts));
         assertThrows(IllegalArgumentException.class, () -> coder.takeBlocks(world, LAYER, palette, 0, counts));
         assertThrows(IndexOutOfBoundsException.class, () -> coder.takeLight(light, 1));
+        assertThrows(IndexOutOfBoundsException.class, () -> SectionCoder.unpack(light, 1, 4, 5, world, LAYER));
+        assertThrows(IndexOutOfBoundsException.class, () -> SectionCoder.unpack(light, 0, 4, 5, world, LAYER + 1));
         assertThrows(IndexOutOfBoundsException.class, () -> coder.open(light, 1, light.length));
         assertThrows(IllegalArgumentException.class, () -> coder.readBlocks(world, LAYER, palette, 5, counts, 9, new byte[SECTION * 2], 0));
         assertThrows(IllegalArgumentException.class, () -> coder.readBlocks(world, LAYER, new char[17], 17, new int[17], 4, new byte[SECTION], 0));

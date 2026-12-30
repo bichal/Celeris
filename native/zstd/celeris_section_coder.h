@@ -39,6 +39,11 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeFlag)(
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeNumber)(
         void *env, void *cls, int64_t coder, int32_t writes, int32_t bits, int32_t value);
 
+/* A section as the game packs it, from `at` of a byte[], to the places in the palette, from `from` of a char[]. Not 0 if one of
+ * them is not below size, or if there is something between them that the game would not write. */
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeUnpack)(
+        void *env, void *cls, void *in, int32_t at, int32_t bits, int32_t size, void *world, int32_t from);
+
 /* The section at `from` of a char[] with its layer below before it. Taken to be written, it holds places in the palette, and has
  * the blocks themselves afterwards; that returns a hash of these, or 0 if a place is not in the palette. Then it can be written.
  * Reading, it gets the blocks, and `out` their places, packed as the game does. counts: how many of each place. Not 0 if a

@@ -139,6 +139,10 @@ int main(int count, char **arguments) {
             CHECK(CALL(nativeFlag)(ENV, NULL, here, 0, s, 0) == (s == 2));
             CHECK(CALL(nativeNumber)(ENV, NULL, here, 0, 14, 0) == said[s]);
             CHECK(CALL(nativeReadBlocks)(ENV, NULL, here, &back, LAYER + s * SECTION, &palette, size, &again, bits, &packed, 0) == 0);
+            CHECK(CALL(nativeUnpack)(ENV, NULL, &packed, 0, bits, size, &world, LAYER + s * SECTION) == 0);
+            for (int i = LAYER + s * SECTION; i < LAYER + (s + 1) * SECTION; i++) {
+                CHECK(kinds[blocks[i]] == ((uint16_t *) (void *) original.data)[i]);
+            }
         }
         CHECK(memcmp(back.data, original.data, (size_t) back.length * 2) == 0);
         CHECK(memcmp(counts.data, again.data, (size_t) size * 4) == 0);

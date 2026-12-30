@@ -185,6 +185,32 @@ public final class SectionCoder implements AutoCloseable {
     }
 
     /**
+     * Reads the blocks of a section as the game packs them, for {@link #takeBlocks}. Needs no coder.
+     *
+     * @param in    longs with the places in the palette, from {@code at} on
+     * @param bits  4 to 8, that each place takes
+     * @param size  how many there are in the palette
+     * @param world gets the places from {@code from} on
+     * @return false if a place is not in the palette, or if there is something in between that would be lost
+     */
+    public static boolean unpack(byte[] in, int at, int bits, int size, char[] world, int from) {
+        Objects.checkFromIndexSize(from, SECTION, world.length);
+        checkBits(bits, size);
+        int each = 64 / bits;
+        Objects.checkFromIndexSize(at, (SECTION + each - 1) / each * 8, in.length);
+        return nativeUnpack(in, at, bits, size, world, from) == 0;
+    }
+
+    private static void checkBits(int bits, int size) {
+        if (bits < 4 || bits > 8) {
+            throw new IllegalArgumentException(bits + " bits, not 4 to 8");
+        }
+        if (size < 1 || size > 1 << bits) {
+            throw new IllegalArgumentException(size + " blocks in " + bits + " bits");
+        }
+    }
+
+    /**
      * Takes a section in, before {@link #writeBlocks}.
      *
      * @param world   from {@code from} on, the place in the palette of each block, which are replaced by the blocks themselves;
@@ -233,12 +259,7 @@ public final class SectionCoder implements AutoCloseable {
         checkWorld(world, from);
         checkPalette(palette, size);
         Objects.checkFromIndexSize(0, size, counts.length);
-        if (bits < 4 || bits > 8) {
-            throw new IllegalArgumentException(bits + " bits, not 4 to 8");
-        }
-        if (size > 1 << bits) {
-            throw new IllegalArgumentException(size + " blocks in " + bits + " bits");
-        }
+        checkBits(bits, size);
         int each = 64 / bits;
         Objects.checkFromIndexSize(at, (SECTION + each - 1) / each * 8, out.length);
         try {
@@ -356,6 +377,8 @@ public final class SectionCoder implements AutoCloseable {
     private static native int nativeFlag(long coder, int writes, int context, int value);
 
     private static native int nativeNumber(long coder, int writes, int bits, int value);
+
+    private static native int nativeUnpack(byte[] in, int at, int bits, int size, char[] world, int from);
 
     private static native long nativeTakeBlocks(long coder, char[] world, int from, char[] palette, int size, int[] counts);
 

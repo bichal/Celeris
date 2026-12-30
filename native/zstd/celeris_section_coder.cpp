@@ -357,6 +357,40 @@ void code_light(Coder *c, uint32_t sky, bool has_blocks) {
     end.done();
 }
 
+/* The places of a section from how the game packs them. False if one is not below size, or if there is something in between. */
+template<int BITS>
+bool unpack(const uint8_t *in, uint32_t size, uint16_t *out) {
+    enum : int { EACH = 64 / BITS, WORDS = SECTION / EACH, LEFT = SECTION % EACH };
+    const uint64_t mask = (1u << BITS) - 1;
+    uint64_t between = 0;
+    for (int word = 0; word <= WORDS; word++, in += 8, out += EACH) {
+        const int here = word < WORDS ? (int) EACH : (int) LEFT;
+        if (here == 0) {
+            break;
+        }
+        uint64_t packed = 0;
+        for (int i = 0; i < 8; i++) {
+            packed = packed << 8 | in[i];
+        }
+        if (word < WORDS) {
+            for (int i = 0; i < EACH; i++) {
+                out[i] = (uint16_t) (packed >> (i * BITS) & mask);
+            }
+        } else {
+            for (int i = 0; i < here; i++) {
+                out[i] = (uint16_t) (packed >> (i * BITS) & mask);
+            }
+        }
+        between |= here * BITS < 64 ? packed >> (here * BITS) : 0;
+    }
+    out -= WORDS * EACH + (LEFT != 0 ? (int) EACH : 0);
+    uint16_t most = 0;
+    for (int i = 0; i < SECTION; i++) {
+        most = out[i] > most ? out[i] : most;
+    }
+    return between == 0 && most < size;
+}
+
 /* The places of a section, packed as the game does. False if a block is not in the palette. */
 template<int BITS>
 bool pack(const Coder *c, const uint16_t *palette, uint32_t size, uint32_t counts[256], uint8_t *out) {
@@ -551,6 +585,26 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeNumber)(
         read = read << 1 | (is ? 1u : 0u);
     }
     return (int32_t) read;
+}
+
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeUnpack)(
+        void *env, void *, void *in, int32_t at, int32_t bits, int32_t size, void *world, int32_t from) {
+    uint8_t packed[SECTION];
+    uint16_t places[SECTION + 16];
+    if (bits < 4 || bits > 8 || size < 1) {
+        return -1;
+    }
+    const int each = 64 / bits, bytes = (SECTION + each - 1) / each * 8;
+    if (!region(env, GET_BYTES, in, at, bytes, packed)) {
+        return -1;
+    }
+    const uint32_t kinds = (uint32_t) size;
+    bool good = bits == 4 ? unpack<4>(packed, kinds, places)
+            : bits == 5 ? unpack<5>(packed, kinds, places)
+            : bits == 6 ? unpack<6>(packed, kinds, places)
+            : bits == 7 ? unpack<7>(packed, kinds, places)
+            : unpack<8>(packed, kinds, places);
+    return good && region(env, SET_CHARS, world, from, SECTION, places) ? 0 : -1;
 }
 
 CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeBlocks)(
