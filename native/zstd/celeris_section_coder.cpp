@@ -227,10 +227,22 @@ void code_blocks(Coder *c, const uint16_t *palette, int size) {
         }
         state[row + ROW] = 1;
         uint32_t west = first ? v[below] : v[start - ROW];
+        /* The writer knows every neighbour already. Let the hashes run ahead of the range coder. */
+        auto context = [&](int at, uint32_t left, uint32_t north, uint32_t down) {
+            bool flat = (at == start + ROW - 1 || v[at - LAYER + 1] == down) & (last || v[at - LAYER + ROW] == down);
+            return (uint16_t) (hash(hash(left, north), down * 2 + flat) >> (32 - SEEN_LOG));
+        };
+        uint16_t contexts[ROW];
+        if (WRITES) {
+            for (int i = 0; i < ROW; i++) {
+                int at = start + i;
+                uint32_t left = i == 0 ? west : v[at - 1], north = first ? left : v[at - ROW], down = v[at - LAYER];
+                contexts[i] = context(at, left, north, down);
+            }
+        }
         for (int at = start; at < start + ROW; at++) {
             const uint32_t down = v[at - LAYER], north = first ? west : v[at - ROW];
-            const bool flat = (at + 1 == start + ROW || v[at - LAYER + 1] == down) && (last || v[at - LAYER + ROW] == down);
-            uint64_t *slot = &c->seen[hash(hash(west, north), down << 1 | (flat ? 1u : 0u)) >> (32 - SEEN_LOG)];
+            uint64_t *slot = &c->seen[WRITES ? contexts[at - start] : context(at, west, north, down)];
             uint64_t entry = *slot;
             uint32_t value = WRITES ? v[at] + 1u : 0u;
             uint32_t one = (uint32_t) entry & 0xFFFFu, likely = (uint32_t) (entry >> 32) & 0xFFFFu, count = (uint32_t) (entry >> 60);
@@ -615,12 +627,29 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeBlocks)(
         return 0;
     }
     uint32_t some[4][256] = {{0}}, counts[256], bad = 0;
-    for (int at = LAYER; at < WITH_BELOW; at++) {
-        uint32_t place = c->blocks[at];
-        bad |= place >= (uint32_t) size;
-        place &= 255;
-        some[at & 3][place]++;
-        c->blocks[at] = palette[place];
+    /* In solid ground eight places often need just one lookup and one count. */
+    const uint64_t repeat = UINT64_C(0x0001000100010001);
+    for (int at = LAYER; at < WITH_BELOW; at += 8) {
+        uint16_t *row = c->blocks + at;
+        uint64_t first, last;
+        memcpy(&first, row, 8);
+        memcpy(&last, row + 4, 8);
+        uint32_t place = row[0];
+        if (first == last && first == place * repeat) {
+            bad |= place >= (uint32_t) size;
+            some[0][place & 255] += 8;
+            uint64_t packed = palette[place & 255] * repeat;
+            memcpy(row, &packed, 8);
+            memcpy(row + 4, &packed, 8);
+            continue;
+        }
+        for (int i = 0; i < 8; i++) {
+            place = row[i];
+            bad |= place >= (uint32_t) size;
+            place &= 255;
+            some[i & 3][place]++;
+            row[i] = palette[place];
+        }
     }
     if (bad) {
         return 0;
