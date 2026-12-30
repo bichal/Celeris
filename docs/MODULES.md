@@ -47,6 +47,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | Compress what goes over the network | `PayloadCompression.compress`; `CelerisCodecs.wireCodec` for handles. Always deflate |
 | Deflate an array | `HeapDeflate.deflateIfSmaller`, `inflateExactly` |
 | Compress pieces that are read in order, as in a connection | `StreamCompression.compressor`, `decompressor` |
+| Code the blocks and the light of chunk sections | `SectionCoder` |
 | Deflate a stream that is written whole | `DeflateStreams` |
 | Head saved data with a version | `StateFormat` |
 | Add, scale or search many numbers | `VectorOperations` |
@@ -222,6 +223,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `ZstdFfmBinding` | `ZstdBinding` over FFM downcalls (`ffm` source set), loaded by name.<br>*Keeps:* method handles and a global-arena library lookup.<br>*If it fails:* missing library or symbol throws at class init. | `compress` / `decompress`: `ZSTD_compressCCtx` / `ZSTD_decompressDCtx`<br>context create/free downcalls |
 | `StreamCompression` | Streams whose pieces are compressed against those before, in zstd or the JDK's raw deflate.<br>*Thread:* one per stream; `close` from any.<br>*Keeps:* native memory until `close`, or until it is collected.<br>*If it fails:* `isAvailable` is false without the library; damaged data or a window over the limit throws `IllegalStateException`. | `compressor`: level 1-22 and window<br>`decompressor`: largest window accepted<br>`compress` / `decompress`: false while the destination is full<br>`memory`: bytes held |
 | `ZstdStreamJniBinding` | JNI declarations for zstd streams on direct buffers; no argument checks.<br>*If it fails:* `UnsatisfiedLinkError` at class load. | create and size of each end<br>`nativeCompress` / `nativeDecompress`: bytes read and written in one long |
+| `SectionCoder` | Codes 16³ sections of blocks and their light by their neighbours, with the same bytes as the Java code in Fast Packets.<br>*Thread:* one per stream; `close` from any.<br>*Keeps:* 0.5 MB of native memory until `close`, or until it is collected.<br>*If it fails:* `isAvailable` is false without the library; damaged data gives other blocks or false. | `start` / `finish`: writing<br>`open`: reading<br>`writeBlocks` / `readBlocks`, `writeLight` / `readLight`: a section<br>`ground`: dark below the next light |
 | `ZstdLibrary` | Locates the bundled libzstd for both bindings and libdeflate. | `fileName`: per OS<br>`path`: extracts from the jar |
 | `NativeContextPool` | Lock-free bounded pool of native context pointers.<br>*Keeps:* idle contexts until `clear()` or exit.<br>*If it fails:* factory returning 0 throws `OutOfMemoryError`; a full pool frees the returned context. | `acquire` / `release`: borrow and return<br>`clear`: free idle<br>`defaultCapacity`: 4 to 16 |
 | `NativeDeflate` | Whole-buffer zlib-format deflate through libdeflate.<br>*Thread:* any.<br>*Keeps:* static pools of compressors per level and decompressors.<br>*If it fails:* `available()` is false (no library, compat mode, `-Dceleris.deflate=java`); callers use the JDK. | `available`: probe result<br>`bound`: worst-case size<br>`compress`: arrays or addresses, 0 if it does not fit<br>`decompress`: size, `BAD_DATA` or `NO_SPACE` |
@@ -493,6 +495,9 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `celeris_zstd_stream_jni.c` | JNI shim for zstd streams, on direct ByteBuffers. | `nativeCreateCompressor / nativeCreateDecompressor`: with their window<br>`nativeCompress`: flushes each piece<br>`address`: JNIEnv index 230 |
 | `celeris_zstd_stream_jni.h` | Prototypes of the stream shim. | `CELERIS_ZSTD_STREAM_JNI`: mangled name prefix |
 | `stream_check.c` | CTest: pieces come back through small destinations, later ones smaller, and bad data or windows are refused. | `main` |
+| `celeris_section_coder.cpp` | The model of `SectionCoder`, in one template for both ends; no C++ runtime. | `code_blocks` / `code_light`: a section<br>`pack`: places as the game packs them |
+| `celeris_section_coder.h` | Its JNI entry points. | `CELERIS_SECTION_JNI`: mangled name prefix |
+| `section_check.c` | CTest: sections come back, and damaged ones stay within bounds. | `main`: takes a number of rounds |
 | `version_check.c` | CTest: pinned zstd version and round trips by name and JNI. | `ffm_round_trips`: levels 1-22<br>`jni_round_trips`: context reuse and error return |
 | `deflate_check.c` | CTest: deflate shim round trips with a fake JNIEnv table. | `main`: levels 1-9, by address and by array, bad-input cases |
 
@@ -563,6 +568,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `SegmentedGraphMutationTest` | Any change to a network leaves the segments that building it at once would, and the others untouched. |
 | `SquarePoolTest` | Squares never overlap, and all come back as one. |
 | `StreamCompressionTest` | Proves both stream formats give back every piece through any buffers, remember earlier ones, and refuse damage, oversized windows and use after close. |
+| `SectionCoderTest` | Proves sections and light come back in every packing, damage is harmless, and wrong arguments are refused. |
 | `TerrainQueryTest` | Proves the support query finds the nearest cube below, and modelled terrain stops at complex, unloaded and out-of-snapshot cells. |
 | `TransitClientSyncTest` | Proves the client item table matches the server simulation every tick in progress, order and count with no orphans, and that deltas take under a tenth of the bytes of streamed positions. |
 | `TransitDeltaTest` | Proves delta encode and decode are exact, the writer refuses bad input, truncated and corrupt messages are dropped whole, size guards hold, and motion interpolates. |

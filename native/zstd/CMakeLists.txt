@@ -7,7 +7,7 @@
 #   cmake -S native/zstd -B build-native/zstd -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-native/zstd --config Release
 cmake_minimum_required(VERSION 3.18)
-project(celeris_zstd LANGUAGES C)
+project(celeris_zstd LANGUAGES C CXX)
 
 set(ZSTD_VERSION 1.5.7)
 set(ZSTD_URL https://github.com/facebook/zstd/releases/download/v${ZSTD_VERSION}/zstd-${ZSTD_VERSION}.tar.gz)
@@ -75,9 +75,14 @@ endif()
 # name. Nothing else is exported, so nothing else is kept. Without pthread, it needs nothing newer than glibc 2.14.
 set(ZSTD_EXPORTS ZSTD_versionNumber ZSTD_createCCtx ZSTD_freeCCtx ZSTD_createDCtx ZSTD_freeDCtx ZSTD_compressCCtx
         ZSTD_decompressDCtx)
-add_library(celeris_zstd SHARED celeris_zstd_jni.c celeris_zstd_stream_jni.c celeris_deflate_jni.c)
+add_library(celeris_zstd SHARED celeris_zstd_jni.c celeris_zstd_stream_jni.c celeris_deflate_jni.c celeris_section_coder.cpp)
 target_link_libraries(celeris_zstd PRIVATE libzstd_static libdeflate_static)
 target_include_directories(celeris_zstd PRIVATE ${zstd_SOURCE_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR})
+# The section coder is C++ for its templates only: linked as C, the library needs no C++ runtime.
+set_target_properties(celeris_zstd PROPERTIES LINKER_LANGUAGE C CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+if(NOT MSVC)
+    target_compile_options(celeris_zstd PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-O3 -fno-exceptions -fno-rtti -fno-threadsafe-statics>)
+endif()
 # The names the CI collects: libzstd.so, zstd.dll, libzstd.dylib.
 set_target_properties(celeris_zstd PROPERTIES OUTPUT_NAME zstd PREFIX "${CMAKE_SHARED_LIBRARY_PREFIX}")
 if(MSVC)
@@ -114,3 +119,7 @@ add_executable(stream_check stream_check.c)
 target_link_libraries(stream_check PRIVATE celeris_zstd)
 target_include_directories(stream_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME stream COMMAND stream_check)
+add_executable(section_check section_check.c)
+target_link_libraries(section_check PRIVATE celeris_zstd)
+target_include_directories(section_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME section COMMAND section_check)
