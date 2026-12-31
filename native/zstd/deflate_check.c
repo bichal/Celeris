@@ -24,10 +24,22 @@ static void CELERIS_JNICALL release_critical(void *env, void *array, void *eleme
     if (array == elements) locked--;
 }
 
+static void CELERIS_JNICALL get_region(void *env, void *array, int32_t start, int32_t size, void *elements) {
+    (void) env;
+    memcpy(elements, (char *) array + start, (size_t) size);
+}
+
+static void CELERIS_JNICALL set_region(void *env, void *array, int32_t start, int32_t size, void *elements) {
+    (void) env;
+    memcpy((char *) array + start, elements, (size_t) size);
+}
+
 int main(void) {
-    static char src[40000], packed[48000], out[40000];
+    static char src[600000], packed[640000], out[600000]; /* more than is locked, and than is copied in one piece */
     void *table[232] = {0};
     void **env = table;
+    table[200] = (void *) get_region;
+    table[208] = (void *) set_region;
     table[222] = (void *) get_critical;
     table[223] = (void *) release_critical;
     for (int i = 0; i < (int) sizeof src; i++) src[i] = (char) ((i * 7 % 61) ^ (i / 900));
