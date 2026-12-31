@@ -38,6 +38,28 @@ native kernel is off by default and a mod opts in (see [Batch physics](#batch-ph
 computes block coordinates without undefined behaviour; measured against the build before those checks it is within
 about 3 % (see [Batch physics](#batch-physics)), which on a real server is lost in the rest of the tick.
 
+## From 0.3.2 to 0.4.6
+
+Measured on 2026-12-31 with OpenJDK 21 on a shared 4 vCPU cloud machine, from the jars for NeoForge 1.21.1 on Linux and through the public API only:
+the best of three rounds of each version, one thread. Read differences under 20 % as a tie.
+
+| Job | 0.3.2 | 0.4.5 | 0.4.6 | Since 0.3.2 |
+|---|---|---|---|---|
+| Signals: a lever on and off in a sheet of 4,096 wires | 20,204 µs | 61.0 µs | 20.3 µs | **997×** |
+| Pipes: building 40,000 in a row | 8,697 µs | 8,729 µs | 4,566 µs | **1.9×** |
+| Pipes: building 10,000 junctions | 4,748 µs | 4,638 µs | 2,891 µs | **1.6×** |
+| Pipes: cutting and joining a run of 40,000 | 9,654 µs | 6,319 µs | 957 µs | **10×** |
+| Pipes: breaking and placing a block in a grid of 6,400 | 3.82 µs | 2.61 µs | 0.35 µs | **11×** |
+| Items: a tick of 50,000 that move | 882 µs | 881 µs | 711 µs | **1.2×** |
+| Items: a tick of 20,000 that wait | 995 µs | 990 µs | 568 µs | **1.8×** |
+| Queue: 512 numbers in and out | 7.50 µs | 7.08 µs | 4.79 µs | **1.6×** |
+| Physics, Java kernel: a step of 4,096 items | 1,314 µs | 1,361 µs | 1,102 µs | 1.2× |
+| Finding touching bodies: 20 | 3.03 µs | 1.62 µs | 0.18 µs | **17×** |
+| Finding touching bodies: 16,384 | 6,171 µs | 6,928 µs | 2,913 µs | **2.1×** |
+| Deflate, 8 KB at level 6 | 114.6 µs | 49.8 µs | 48.5 µs | **2.4×** |
+| Inflate, the same | 32.5 µs | 16.4 µs | 16.4 µs | **2.0×** |
+| Zstd, 8 KB at level 3 | 29.3 µs | 29.0 µs | 29.2 µs | tie |
+
 ## What 0.4.5 changed
 
 Measured on 2026-12-29 with OpenJDK 21 on a shared 4 vCPU cloud machine, the Java kernel, one thread; the median of 11 runs of 100 ms after a
