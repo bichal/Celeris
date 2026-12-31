@@ -22,6 +22,8 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 - Signals spread in a quarter of the time: `NetworkTopologyImpl` keeps the neighbors of each node instead of looking them up at every
   step, and `DiscreteNodeStore` is an array. A lever turned on and off in a field of 4096 wires took 93 µs, and takes 22.
+- `SegmentedGraph` with a `PayloadMigrator` or a listener no longer compares every run it makes with all that it dropped: changing 900
+  of 6400 nodes at once took 2 ms, and takes 0.7.
 - `MpscRingBuffer` keeps its slots in an array instead of the memory of a backend: an item takes 10 ns, and not 17 (19 with FFM).
   `LongRingDirtyQueue` and `AsyncResultQueue` gain from it.
 

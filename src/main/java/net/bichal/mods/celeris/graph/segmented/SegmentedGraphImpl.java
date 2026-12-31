@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -53,6 +54,8 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
     // difference. A rebuilt segment of unchanged shape is relinked, not replaced.
     private final ArrayList<GraphSegmentImpl<T>> removedInCall = new ArrayList<>();
     private final ArrayList<GraphSegmentImpl<T>> createdInCall = new ArrayList<>();
+    /** The removed ones by {@link #endsKey}, chained through {@code nextRemoved}. One that came back leaves a null in its list until the end. */
+    private final Long2ObjectOpenHashMap<GraphSegmentImpl<T>> removedByEnds = new Long2ObjectOpenHashMap<>();
     private final List<GraphSegment<T>> removedView = Collections.unmodifiableList(removedInCall);
     private final List<GraphSegment<T>> createdView = Collections.unmodifiableList(createdInCall);
     private boolean migrating;
@@ -198,6 +201,8 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
             return;
         }
         try {
+            removedInCall.removeIf(Objects::isNull);
+            createdInCall.removeIf(Objects::isNull);
             if (!removedInCall.isEmpty() || !createdInCall.isEmpty()) {
                 structureVersion++;
                 migrating = true;
@@ -216,10 +221,14 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         } finally {
             migrating = false;
             for (int i = 0, n = createdInCall.size(); i < n; i++) {
-                createdInCall.get(i).createdInCall = false;
+                GraphSegmentImpl<T> segment = createdInCall.get(i);
+                if (segment != null) {
+                    segment.createdAt = -1;
+                }
             }
             createdInCall.clear();
             removedInCall.clear();
+            removedByEnds.clear();
         }
     }
 
@@ -475,11 +484,13 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
             structureVersion++;
         }
         if (tracking()) {
-            if (segment.createdInCall) {
-                createdInCall.remove(segment);
-                segment.createdInCall = false;
+            if (segment.createdAt >= 0) {
+                createdInCall.set(segment.createdAt, null);
+                segment.createdAt = -1;
             } else {
+                segment.removedAt = removedInCall.size();
                 removedInCall.add(segment);
+                segment.nextRemoved = removedByEnds.put(endsKey(segment.nodeA().raw(), segment.nodeB().raw()), segment);
             }
         }
         removeFromAll(segment);
@@ -584,26 +595,40 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         return slots;
     }
 
+    /** The same for a run from either end; others may share it. */
+    private static long endsKey(long a, long b) {
+        return a * 0x9E3779B97F4A7C15L + b * 0x9E3779B97F4A7C15L ^ (a ^ b);
+    }
+
     private void registerSegment(long[] path, int count, NodeId nodeA, int dirFromA, NodeId nodeB, int dirFromB) {
         if (tracking()) {
-            for (int i = 0, n = removedInCall.size(); i < n; i++) {
-                GraphSegmentImpl<T> old = removedInCall.get(i);
+            long key = endsKey(nodeA.raw(), nodeB.raw());
+            for (GraphSegmentImpl<T> before = null, old = removedByEnds.get(key); old != null; before = old, old = old.nextRemoved) {
                 int match = old.compareRun(path, count);
-                if (match != GraphSegmentImpl.RUN_DIFFERENT) {
-                    removedInCall.remove(i);
-                    if (match == GraphSegmentImpl.RUN_SAME) {
-                        linkSegment(old, dirFromA, dirFromB);
-                    } else {
-                        // Traced from the other end: keep the segment's original orientation.
-                        linkSegment(old, dirFromB, dirFromA);
-                    }
-                    return;
+                if (match == GraphSegmentImpl.RUN_DIFFERENT) {
+                    continue;
                 }
+                if (before != null) {
+                    before.nextRemoved = old.nextRemoved;
+                } else if (old.nextRemoved != null) {
+                    removedByEnds.put(key, old.nextRemoved);
+                } else {
+                    removedByEnds.remove(key);
+                }
+                old.nextRemoved = null;
+                removedInCall.set(old.removedAt, null);
+                if (match == GraphSegmentImpl.RUN_SAME) {
+                    linkSegment(old, dirFromA, dirFromB);
+                } else {
+                    // Traced from the other end: keep the segment's original orientation.
+                    linkSegment(old, dirFromB, dirFromA);
+                }
+                return;
             }
         }
         GraphSegmentImpl<T> segment = new GraphSegmentImpl<>(nextSegmentId++, path, count, nodeA, nodeB, emptyPayload.get());
         if (tracking()) {
-            segment.createdInCall = true;
+            segment.createdAt = createdInCall.size();
             createdInCall.add(segment);
         }
         linkSegment(segment, dirFromA, dirFromB);

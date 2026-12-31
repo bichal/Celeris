@@ -20,8 +20,10 @@ final class GraphSegmentImpl<T> implements GraphSegment<T> {
     /** Index in {@code SegmentedGraphImpl.allSegments} for O(1) swap-remove; owned by that class. */
     int listIndex = -1;
 
-    /** True while the segment was created by the mutation in progress (see {@code SegmentedGraphImpl}). */
-    boolean createdInCall;
+    /** Places in the lists of the mutation in progress (see {@code SegmentedGraphImpl}); {@code createdAt} is -1 if it did not create this. */
+    int createdAt = -1;
+    int removedAt;
+    GraphSegmentImpl<T> nextRemoved;
 
     /** True while queued in {@code SegmentedGraphImpl}'s dirty queue. */
     boolean dirtyQueued;
