@@ -1,0 +1,80 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "net.bichal.mods",
+    "module": "celeris-1.21.1",
+    "version": "0.4.6-beta.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.8.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "celeris-1.21.1-0.4.6-beta.1.jar",
+          "url": "celeris-1.21.1-0.4.6-beta.1.jar",
+          "size": 1855728,
+          "sha512": "c0ecb321a4e954230a7de15cd1fe97e4f7abcab2afdf68181233f52921984eafd8bfee561011a00647051e892c4d40e39cc16c2831de46c104d25d8d6456d725",
+          "sha256": "3e3c281f48f96f7f7dde225319ee299223f9d04fd3019914dd2e3043a85b02a9",
+          "sha1": "9786d3b5228abd2155a7bebee3f6ba5508ac080e",
+          "md5": "ac56f15c5b89437d12028c06b1eee5aa"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "celeris-1.21.1-0.4.6-beta.1.jar",
+          "url": "celeris-1.21.1-0.4.6-beta.1.jar",
+          "size": 1855728,
+          "sha512": "c0ecb321a4e954230a7de15cd1fe97e4f7abcab2afdf68181233f52921984eafd8bfee561011a00647051e892c4d40e39cc16c2831de46c104d25d8d6456d725",
+          "sha256": "3e3c281f48f96f7f7dde225319ee299223f9d04fd3019914dd2e3043a85b02a9",
+          "sha1": "9786d3b5228abd2155a7bebee3f6ba5508ac080e",
+          "md5": "ac56f15c5b89437d12028c06b1eee5aa"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "celeris-1.21.1-0.4.6-beta.1-sources.jar",
+          "url": "celeris-1.21.1-0.4.6-beta.1-sources.jar",
+          "size": 287249,
+          "sha512": "98190120a401b45f54c6e3885f94a49b3ff93f6fe80d502ed64ed3e92923454ce7220079466a8442475316ca2bc89451958da4e50c3e526a5aaef7b8e4cccf29",
+          "sha256": "7daea5c95e0dabc45ca480a684ca92c33494baaab696e53cd49688e49ef1fd37",
+          "sha1": "89b4bb807cbbeb55fea1080fce5a8b17660214ea",
+          "md5": "55024a4d98585c6899dc01bed750a4db"
+        }
+      ]
+    }
+  ]
+}
