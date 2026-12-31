@@ -6,14 +6,14 @@ import net.bichal.mods.celeris.util.math.BranchlessTables;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.Arrays;
 import java.util.function.LongConsumer;
 
 /**
- * Fixed-capacity, off-heap, lock-free multi-producer / single-consumer ring
- * buffer. Storage comes from whichever {@link MemoryBackend} {@link
- * CelerisRuntime} selected for this JVM -- FFM fast path or the pure-Java
- * compat fallback -- so this class never references {@code MemorySegment}
- * directly and works identically on either.
+ * Fixed-capacity, lock-free multi-producer / single-consumer ring buffer. Its
+ * slots are in one Java array, which is allocated once and holds no references:
+ * the garbage collector never walks it, and an access costs no lookup of a
+ * handle, as it does in the memory of a {@link MemoryBackend}.
  *
  * <h2>Contract</h2>
  * <ul>
@@ -56,19 +56,15 @@ public final class MpscRingBuffer implements AutoCloseable {
         return BranchlessTables.isPowerOfTwo(v) && v >= 8 ? v : fallback;
     }
 
+    private static final VarHandle WORD = MethodHandles.arrayElementVarHandle(long[].class);
+
     private final MemoryBackend backend;
-    /** Slots: each is its state word followed by its payload, so one cache line carries both. */
-    private final long dataHandle;
-    private final int slotBytes;
+    /** Slots: each is its state word followed by its payload, so one cache line carries both. Null once it is closed. */
+    private long[] words;
+    private final int slotWords;
     private final int slotStride;
     private final int capacity;
     private final long indexMask;
-
-    // Fast path: when the payload is exactly 8 bytes (the common case for
-    // tickets/handles/pointers), skip the byte-range copy entirely and go
-    // through the backend's long accessor directly -- a single load/store
-    // instead of a bounds-checked bulk copy.
-    private final boolean longFastPath;
 
     private final PaddedCursor writeReservation;
     private final PaddedCursor readCursor;
@@ -93,48 +89,55 @@ public final class MpscRingBuffer implements AutoCloseable {
         this.backend = backend;
         this.capacity = capacityPow2;
         this.indexMask = capacityPow2 - 1L;
-        this.slotBytes = BranchlessTables.alignUp(slotBytes, 8);
-        this.longFastPath = this.slotBytes == Long.BYTES;
+        this.slotWords = (slotBytes - 1) / Long.BYTES + 1;
         // Each slot is [state word][payload], packed densely: a publish or a
         // consume touches one cache line instead of one in a separate state
         // array plus one in the data array. PAD_SLOTS pads every slot to a
         // cache line (no two producers ever share one) for benchmarking.
-        int slotWithState = Long.BYTES + this.slotBytes;
+        int slotWithState = 1 + slotWords;
         this.slotStride = PAD_SLOTS
-                ? BranchlessTables.alignUp(slotWithState, CACHE_LINE_BYTES)
+                ? BranchlessTables.alignUp(slotWithState, CACHE_LINE_BYTES / Long.BYTES)
                 : slotWithState;
-        this.dataHandle = backend.allocate((long) this.slotStride * capacityPow2, CACHE_LINE_BYTES);
-
-        // All-ones bytes == -1L in every state word (payload bytes are don't-care);
-        // one bulk fill instead of a per-slot store loop.
-        backend.fill(dataHandle, 0, (long) this.slotStride * capacityPow2, (byte) 0xFF);
+        this.words = new long[Math.multiplyExact(slotStride, capacityPow2)];
+        Arrays.fill(words, -1L); // in every state word; payloads are don't-care
         this.writeReservation = new PaddedCursor();
         this.readCursor = new PaddedCursor();
         this.producerLimit = new PaddedCursor();
         this.producerLimit.setRelease(capacityPow2);
     }
 
-    // State words MUST go through the backend's acquire/release accessors,
-    // not plain getLong/setLong -- this happens-before relationship (a
+    // State words MUST be published with a release store and read with an
+    // acquire load, not plain ones -- this happens-before relationship (a
     // producer's setStateRelease publishing its payload write, observed by
     // a consumer's getStateAcquire) is the entire correctness argument for
-    // this being lock-free rather than merely unsynchronized. See
-    // MemoryBackend#getLongAcquire.
+    // this being lock-free rather than merely unsynchronized.
     private long getStateAcquire(long slotIndex) {
-        return backend.getLongAcquire(dataHandle, slotIndex * slotStride);
-    }
-
-    @SuppressWarnings("SameParameterValue")
-    private void setState(long slotIndex, long value) {
-        backend.setLong(dataHandle, slotIndex * slotStride, value);
+        return (long) WORD.getAcquire(words(), stateAt(slotIndex));
     }
 
     private void setStateRelease(long slotIndex, long value) {
-        backend.setLongRelease(dataHandle, slotIndex * slotStride, value);
+        WORD.setRelease(words(), stateAt(slotIndex), value);
     }
 
-    private long payloadOffset(long slotIndex) {
-        return slotIndex * slotStride + Long.BYTES;
+    /** Lets producers have the slot again, once the read cursor has passed it. */
+    private void setFree(long slotIndex) {
+        words()[stateAt(slotIndex)] = -1L;
+    }
+
+    private long[] words() {
+        long[] all = words;
+        if (all == null) {
+            throw new IllegalStateException("Celeris ring buffer is closed");
+        }
+        return all;
+    }
+
+    private int stateAt(long slotIndex) {
+        return (int) slotIndex * slotStride;
+    }
+
+    private int payloadAt(long slotIndex) {
+        return stateAt(slotIndex) + 1;
     }
 
     /** Fast path: publishes an 8-byte value directly, no backing memory needed from the caller. */
@@ -149,7 +152,7 @@ public final class MpscRingBuffer implements AutoCloseable {
             return -1L;
         }
         long slotIndex = ticket & indexMask;
-        backend.setLong(dataHandle, payloadOffset(slotIndex), value);
+        words()[payloadAt(slotIndex)] = value;
         setStateRelease(slotIndex, ticket);
         return slotIndex;
     }
@@ -207,7 +210,7 @@ public final class MpscRingBuffer implements AutoCloseable {
      */
     private void probeSource(MemoryBackend srcBackend, long srcHandle, long srcOffset) {
         srcBackend.getByte(srcHandle, srcOffset);
-        srcBackend.getByte(srcHandle, srcOffset + slotBytes - 1);
+        srcBackend.getByte(srcHandle, srcOffset + (long) slotWords * Long.BYTES - 1);
     }
 
     /** If the copy still fails after the probe, the slot is published zeroed so the ring never wedges. */
@@ -215,7 +218,7 @@ public final class MpscRingBuffer implements AutoCloseable {
         try {
             writePayload(srcBackend, srcHandle, srcOffset, slotIndex);
         } catch (RuntimeException | Error e) {
-            backend.fill(dataHandle, payloadOffset(slotIndex), slotBytes, (byte) 0);
+            Arrays.fill(words(), payloadAt(slotIndex), payloadAt(slotIndex) + slotWords, 0L);
             setStateRelease(slotIndex, ticket);
             throw e;
         }
@@ -264,7 +267,7 @@ public final class MpscRingBuffer implements AutoCloseable {
     /** Split-publish counterpart of {@link #tryPublish(long)} for the 8-byte fast path. */
     public void publishReserved(long reservationTicket, long value) {
         long slotIndex = reservationTicket & indexMask;
-        backend.setLong(dataHandle, payloadOffset(slotIndex), value);
+        words()[payloadAt(slotIndex)] = value;
         setStateRelease(slotIndex, reservationTicket);
     }
 
@@ -289,25 +292,10 @@ public final class MpscRingBuffer implements AutoCloseable {
     }
 
     private void writePayload(MemoryBackend srcBackend, long srcHandle, long srcOffset, long slotIndex) {
-        transferPayload(srcBackend, srcHandle, srcOffset, backend, dataHandle, payloadOffset(slotIndex));
-    }
-
-    // Cross-backend copies (source/destination not on this ring's backend)
-    // are the only path needing a heap bounce buffer, never touched on the
-    // 8-byte fast path or the same-backend path. One per thread, shared by
-    // every ring (a ThreadLocal per ring would keep a buffer per ring per
-    // producer thread alive): it only lives between a copyToHeap and the
-    // copyFromHeap right after it, which call nothing that could re-enter, and
-    // it grows to the largest slot this thread has bounced.
-    private static final ThreadLocal<byte[]> CROSS_BACKEND_SCRATCH = new ThreadLocal<>();
-
-    private byte[] scratch() {
-        byte[] buf = CROSS_BACKEND_SCRATCH.get();
-        if (buf == null || buf.length < slotBytes) {
-            buf = new byte[slotBytes];
-            CROSS_BACKEND_SCRATCH.set(buf);
+        long[] all = words();
+        for (int i = 0, at = payloadAt(slotIndex); i < slotWords; i++) {
+            all[at + i] = srcBackend.getLong(srcHandle, srcOffset + (long) i * Long.BYTES);
         }
-        return buf;
     }
 
     /** Peeks the next slot index if published, without releasing it yet. */
@@ -325,7 +313,7 @@ public final class MpscRingBuffer implements AutoCloseable {
     public void releaseConsumedNoPayload() {
         long ticket = readCursor.getPlain();
         long slotIndex = ticket & indexMask;
-        setState(slotIndex, -1L);
+        setFree(slotIndex);
         readCursor.setRelease(ticket + 1L);
     }
 
@@ -339,7 +327,7 @@ public final class MpscRingBuffer implements AutoCloseable {
         if (slotIndex < 0) {
             return emptySentinel;
         }
-        long value = backend.getLong(dataHandle, payloadOffset(slotIndex));
+        long value = words()[payloadAt(slotIndex)];
         releaseConsumedNoPayload();
         return value;
     }
@@ -398,7 +386,10 @@ public final class MpscRingBuffer implements AutoCloseable {
     }
 
     private void readPayload(MemoryBackend dstBackend, long dstHandle, long dstOffset, long slotIndex) {
-        transferPayload(backend, dataHandle, payloadOffset(slotIndex), dstBackend, dstHandle, dstOffset);
+        long[] all = words();
+        for (int i = 0, at = payloadAt(slotIndex); i < slotWords; i++) {
+            dstBackend.setLong(dstHandle, dstOffset + (long) i * Long.BYTES, all[at + i]);
+        }
     }
 
     /**
@@ -441,8 +432,8 @@ public final class MpscRingBuffer implements AutoCloseable {
                 if (getStateAcquire(slotIndex) != ticket + drained) {
                     break;
                 }
-                dst[dstOffset + drained] = backend.getLong(dataHandle, payloadOffset(slotIndex));
-                setState(slotIndex, -1L);
+                dst[dstOffset + drained] = words()[payloadAt(slotIndex)];
+                setFree(slotIndex);
                 drained++;
             }
         } finally {
@@ -484,7 +475,7 @@ public final class MpscRingBuffer implements AutoCloseable {
                     break;
                 }
                 readPayload(dstBackend, dstHandle, dstOffset + (long) drained * slotStrideOut, slotIndex);
-                setState(slotIndex, -1L);
+                setFree(slotIndex);
                 drained++;
                 if (indexSink != null) {
                     indexSink.accept(slotIndex);
@@ -496,31 +487,18 @@ public final class MpscRingBuffer implements AutoCloseable {
         return drained;
     }
 
-    private void transferPayload(MemoryBackend srcBackend, long srcHandle, long srcOffset,
-                                 MemoryBackend dstBackend, long dstHandle, long dstOffset) {
-        if (longFastPath) {
-            long value = srcBackend.getLong(srcHandle, srcOffset);
-            dstBackend.setLong(dstHandle, dstOffset, value);
-        } else if (srcBackend == dstBackend) {
-            srcBackend.copy(srcHandle, srcOffset, dstHandle, dstOffset, slotBytes);
-        } else {
-            byte[] scratch = scratch();
-            srcBackend.copyToHeap(srcHandle, srcOffset, scratch, 0, slotBytes);
-            dstBackend.copyFromHeap(dstHandle, dstOffset, scratch, 0, slotBytes);
-        }
-    }
-
     public int capacity() {
         return capacity;
     }
 
+    /** The backend it was made with, for the payloads of its caller. */
     public MemoryBackend backend() {
         return backend;
     }
 
     @Override
     public void close() {
-        backend.free(dataHandle);
+        words = null;
     }
 
     // Class-hierarchy padding: HotSpot may reorder fields *within* a class (it

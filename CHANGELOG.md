@@ -5,6 +5,34 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 
 ## [Unreleased]
 
+## [0.4.6]
+
+### Added
+
+- `core.memory.StreamCompression`: compression that remembers the pieces before, for connections and anything else that is read in the
+  order it was written. Native zstd streams, or the JDK's deflate where there is no library; the reader says how large a window it allows. Its tables are no larger
+  than the window has use for, and it can be closed from any thread at any time.
+- `core.memory.SectionCoder`: codes the blocks and the light of chunk sections by what each block is next to, in native code. It also gives
+  a hash of each section, so that one that was sent before need not be sent again.
+
+### Changed
+
+- Freeing memory of the FFM backend no longer stops every thread of the game for a moment: the last blocks are kept for the next
+  allocations. With 60 threads it went from 45 µs to less than one, and `BufferCodec` takes a seventh of the time for 4 KB.
+
+- Signals spread in a quarter of the time: `NetworkTopologyImpl` keeps the neighbors of each node instead of looking them up at every
+  step, and `DiscreteNodeStore` is an array. A lever turned on and off in a field of 4096 wires took 93 µs, and takes 22.
+- `SegmentedGraph` with a `PayloadMigrator` or a listener no longer compares every run it makes with all that it dropped: changing 900
+  of 6400 nodes at once took 2 ms, and takes 0.7.
+- `MpscRingBuffer` keeps its slots in an array instead of the memory of a backend: an item takes 10 ns, and not 17 (19 with FFM).
+  `LongRingDirtyQueue` and `AsyncResultQueue` gain from it.
+
+### Fixed
+
+- The FFM binding of the physics kernel no longer keeps the garbage collector waiting until a call ends.
+- Up to Java 21, compressing or decompressing a large array with libdeflate kept the garbage collector out until it was done, and with it
+  every thread that needed memory: up to 160 ms for 8 MB. Arrays of more than 32 KB are now worked on as a copy, which takes as long.
+
 ## [0.4.5] - 2026-12-29
 
 Mods compiled against 0.4.0 run on it unless they use something listed under Removed.

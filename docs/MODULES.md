@@ -46,6 +46,8 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | Compress what this computer alone reads | `BufferCodec`, or `CelerisCodecs.compressionCodec` for handles |
 | Compress what goes over the network | `PayloadCompression.compress`; `CelerisCodecs.wireCodec` for handles. Always deflate |
 | Deflate an array | `HeapDeflate.deflateIfSmaller`, `inflateExactly` |
+| Compress pieces that are read in order, as in a connection | `StreamCompression.compressor`, `decompressor` |
+| Code the blocks and the light of chunk sections | `SectionCoder` |
 | Deflate a stream that is written whole | `DeflateStreams` |
 | Head saved data with a version | `StateFormat` |
 | Add, scale or search many numbers | `VectorOperations` |
@@ -219,9 +221,13 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `ZstdBinding` | Package interface for the libzstd calls with pointers as longs. | `createCCtx` / `freeCCtx`, `createDCtx` / `freeDCtx`: contexts<br>`compress` / `decompress`: raw libzstd results |
 | `ZstdJniBinding` | `ZstdBinding` over JNI, no launch flag needed.<br>*Keeps:* the loaded library.<br>*If it fails:* class init throws where there is no library. | `INSTANCE`: singleton<br>native methods mirroring `ZstdBinding` |
 | `ZstdFfmBinding` | `ZstdBinding` over FFM downcalls (`ffm` source set), loaded by name.<br>*Keeps:* method handles and a global-arena library lookup.<br>*If it fails:* missing library or symbol throws at class init. | `compress` / `decompress`: `ZSTD_compressCCtx` / `ZSTD_decompressDCtx`<br>context create/free downcalls |
+| `StreamCompression` | Streams whose pieces are compressed against those before, in zstd or the JDK's raw deflate.<br>*Thread:* one per stream; `close` from any.<br>*Keeps:* native memory until `close`, or until it is collected.<br>*If it fails:* `isAvailable` is false without the library; damaged data or a window over the limit throws `IllegalStateException`. | `compressor`: level 1-22 and window<br>`decompressor`: largest window accepted<br>`compress` / `decompress`: false while the destination is full<br>`memory`: bytes held |
+| `ZstdStreamJniBinding` | JNI declarations for zstd streams on direct buffers; no argument checks.<br>*If it fails:* `UnsatisfiedLinkError` at class load. | create and size of each end<br>`nativeCompress` / `nativeDecompress`: bytes read and written in one long |
+| `SectionCoder` | Codes 16³ sections of blocks and their light by their neighbours, with the same bytes as the Java code in Fast Packets.<br>*Thread:* one per stream; `close` from any.<br>*Keeps:* 0.5 MB of native memory until `close`, or until it is collected.<br>*If it fails:* `isAvailable` is false without the library; damaged data gives other blocks or false. | `start` / `finish`: writing<br>`open`: reading<br>`unpack`: a section as the game packs it<br>`takeBlocks`, `writeBlocks` / `readBlocks`: the blocks of a section, and their hash<br>`takeLight`, `writeLight` / `readLight` / `passLight`: its light<br>`flag`, `number`: what the caller has to say in between<br>`ground`: dark below the next light |
 | `ZstdLibrary` | Locates the bundled libzstd for both bindings and libdeflate. | `fileName`: per OS<br>`path`: extracts from the jar |
 | `NativeContextPool` | Lock-free bounded pool of native context pointers.<br>*Keeps:* idle contexts until `clear()` or exit.<br>*If it fails:* factory returning 0 throws `OutOfMemoryError`; a full pool frees the returned context. | `acquire` / `release`: borrow and return<br>`clear`: free idle<br>`defaultCapacity`: 4 to 16 |
 | `NativeDeflate` | Whole-buffer zlib-format deflate through libdeflate.<br>*Thread:* any.<br>*Keeps:* static pools of compressors per level and decompressors.<br>*If it fails:* `available()` is false (no library, compat mode, `-Dceleris.deflate=java`); callers use the JDK. | `available`: probe result<br>`bound`: worst-case size<br>`compress`: arrays or addresses, 0 if it does not fit<br>`decompress`: size, `BAD_DATA` or `NO_SPACE` |
+| `SectionCoderJniBinding` | JNI declarations of `SectionCoder` inside the bundled libzstd; no argument checks.<br>*If it fails:* `UnsatisfiedLinkError` at class load. | one function for each step of `SectionCoder` |
 | `DeflateJniBinding` | JNI declarations for libdeflate inside the bundled libzstd; no argument checks.<br>*If it fails:* `UnsatisfiedLinkError` at class load. | compressor/decompressor create and free<br>compress/decompress on addresses or arrays |
 | `HeapDeflate` | Deflate between heap arrays, libdeflate or the JDK with per-thread state. Owns both loops over the JDK's.<br>*Thread:* any.<br>*Keeps:* per-thread Deflaters, Inflater and scratch up to 1 MiB, released by their cleaners.<br>*If it fails:* malformed, truncated or oversized input throws `IllegalStateException`. | `deflateIfSmaller`: null if not smaller<br>`inflateExactly`: fills dst exactly<br>`finish` / `inflateAll`: the loops, over any `ByteBuffer`<br>`deflateLevel`: maps zstd 1-22 to 1-9 |
 | `DeflateCompressionCodec` | Deflate `CompressionCodec`: network format and local fallback.<br>*Thread:* any.<br>*If it fails:* overflow, truncation or bad data throws `IllegalStateException`. | `compress` / `decompress`: libdeflate by address, else JDK via buffer view or scratch<br>`compressBound`: upper bound |
@@ -235,7 +241,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `MemoryBackend` | Interface for off-heap storage addressed by long handles.<br>*Thread:* allocate/free from any thread; access rules are the caller's.<br>*If it fails:* freed handle throws `IllegalStateException`. | `allocate` / `free`: lifetime<br>get/set and acquire/release accessors<br>`copy`, `copyFromHeap`, `copyToHeap`, `fill`: bulk<br>`rawAddress` / `supportsRawAddress`: for native code<br>`byteBuffer` / `nativeSegment`: optional views |
 | `CelerisRuntime` | Picks the JVM-wide backend: FFM, then Unsafe, then heap.<br>*Keeps:* the static backend, never closed.<br>*If it fails:* falls back to heap and logs the reasons. | `backend`: the instance<br>`isFfmActive`: whether it is FFM<br>`isCompatModeForced`: `-Dceleris.compatMode` |
 | `HandleSlots` | Slot free list and generation-tagged handle encoding shared by the three backends.<br>*Thread:* under the backend's table lock. | `peek` / `take` / `release`: slots<br>`handle` / `slot` / `generation` / `nextGeneration`: encoding |
-| `FfmMemoryBackend` | FFM backend (`ffm` source set), one shared arena per allocation.<br>*Keeps:* arenas, closed by `free` or `close`.<br>*If it fails:* late access throws `IllegalStateException`. | `segmentOf`: handle to segment<br>`rawAddress`: bounds-checked address<br>`allocate` / `free` / `close`: lifetime |
+| `FfmMemoryBackend` | FFM backend (`ffm` source set), one shared arena per allocation.<br>*Keeps:* arenas, and up to 16 freed blocks (8 MB) for the next allocations, as closing an arena stops every thread; `close` closes all.<br>*If it fails:* late access throws `IllegalStateException`. | `segmentOf`: handle to segment<br>`rawAddress`: bounds-checked address<br>`allocate` / `free` / `close`: lifetime |
 | `UnsafeMemoryBackend` | `sun.misc.Unsafe` backend for Java 21 without flags.<br>*Keeps:* native blocks freed by `free` or `close`.<br>*If it fails:* bad handle or range throws; a free racing an access can crash the JVM. | `allocate` / `free` / `close`: lifetime<br>`rawAddress`: bounds-checked address |
 | `HeapMemoryBackend` | Compat backend on direct `ByteBuffer`s.<br>*Keeps:* direct buffers, reclaimed by GC after `free`.<br>*If it fails:* no raw addresses, so no zstd. | `allocate` / `free` / `close`: lifetime<br>`byteBuffer`: view used by deflate |
 
@@ -243,14 +249,14 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 
 | Class | What for | Its parts |
 |---|---|---|
-| `MpscRingBuffer` | Fixed-capacity off-heap lock-free multi-producer / single-consumer ring of fixed-width slots, 8-byte values on a fast path.<br>*Thread:* any number of producers; exactly one consumer.<br>*Keeps:* one backend allocation freed by `close()`; a static per-thread bounce array for cross-backend copies.<br>*If it fails:* full ring returns false/-1; a reserved slot that is never published stalls the consumer. | `tryPublish`: publishes a value, false when full<br>`tryConsume`: takes the next value or a sentinel<br>`tryConsumeBatch`: drains many with one cursor release<br>`reserveSlot` / `publishReserved` / `publishReservedNoPayload`: two-step publish for side arrays keyed by slot<br>`peekIndexedNoPayload` / `releaseConsumedNoPayload`: two-step consume<br>`size`: approximate backlog |
+| `MpscRingBuffer` | Fixed-capacity lock-free multi-producer / single-consumer ring of fixed-width slots, 8-byte values on a fast path.<br>*Thread:* any number of producers; exactly one consumer.<br>*Keeps:* one `long[]` until `close()`.<br>*If it fails:* full ring returns false/-1; a reserved slot that is never published stalls the consumer. | `tryPublish`: publishes a value, false when full<br>`tryConsume`: takes the next value or a sentinel<br>`tryConsumeBatch`: drains many with one cursor release<br>`reserveSlot` / `publishReserved` / `publishReservedNoPayload`: two-step publish for side arrays keyed by slot<br>`peekIndexedNoPayload` / `releaseConsumedNoPayload`: two-step consume<br>`size`: approximate backlog |
 
 ### [`core/dirty/`](../src/main/java/net/bichal/mods/celeris/core/dirty/): What has to be looked at again
 
 | Class | What for | Its parts |
 |---|---|---|
 | `DirtyQueue` | Interface for a deduplicated queue of dense node indices awaiting re-evaluation. | `markDirty`: enqueue, no-op if pending<br>`poll`: next index or -1<br>`isIdle` / `pendingCount`: backlog state |
-| `LongRingDirtyQueue` | `DirtyQueue` over `MpscRingBuffer` with a chunked presence bitset.<br>*Thread:* `markDirty` from any thread, `poll` from one.<br>*Keeps:* an off-heap ring (default 65536 slots), freed by `close()`.<br>*If it fails:* a full ring spills to an on-heap overflow list; nothing is dropped. | `markDirty`: sets the bit, publishes or spills<br>`poll`: ring first, then overflow; clears the bit<br>`close`: frees the ring |
+| `LongRingDirtyQueue` | `DirtyQueue` over `MpscRingBuffer` with a chunked presence bitset.<br>*Thread:* `markDirty` from any thread, `poll` from one.<br>*Keeps:* a ring (default 65536 slots) until `close()`.<br>*If it fails:* a full ring spills to an on-heap overflow list; nothing is dropped. | `markDirty`: sets the bit, publishes or spills<br>`poll`: ring first, then overflow; clears the bit<br>`close`: frees the ring |
 
 ### [`core/format/`](../src/main/java/net/bichal/mods/celeris/core/format/): Headers of saved data
 
@@ -272,7 +278,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `NodeIdCodec` | Converts between a packed world position and `NodeId`. | `of`: wrap<br>`toPackedPosition`: unwrap |
 | `ConnectionMask` | Six-bit record of which directions a node connects to; other bits are dropped. | `has` / `with` / `count`: bit operations |
 | `NetworkTopology` | Interface for node adjacency shared by the segmented and discrete graphs. | `addNode` / `removeNode` / `updateConnections`: mutate<br>`denseIndexOf` / `nodeIdAt`: id and dense index<br>`neighborDenseIndices`: reciprocal neighbours into an int array<br>`denseCapacity`: size for parallel arrays |
-| `NetworkTopologyImpl` | Array-backed topology with a fastutil id map and reuse of freed indices.<br>*Thread:* not thread-safe.<br>*If it fails:* unknown ids give -1, `NONE` or no neighbours. | `addNode`: insert or update<br>`removeNode`: frees the index for reuse<br>`neighborDenseIndices`: mask walk, one hash probe per bit |
+| `NetworkTopologyImpl` | Array-backed topology with a fastutil id map, the neighbors of each node and reuse of freed indices.<br>*Thread:* not thread-safe.<br>*If it fails:* unknown ids give -1, `NONE` or no neighbours. | `addNode`: insert or update<br>`removeNode`: frees the index for reuse<br>`neighborDenseIndices`: reads what is kept<br>`join`: brings a node and its neighbors up to date |
 
 ### [`graph/segmented/`](../src/main/java/net/bichal/mods/celeris/graph/segmented/): Networks of straight runs (pipes)
 
@@ -295,7 +301,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `DiscreteGraph` | Contract for a network where every node holds its own signal level (0-15).<br>*Thread:* server thread. | `addNode` / `removeNode` / `updateConnections`: change the topology<br>`setSourceLevel`: makes a node a source with a fixed level<br>`clearSource`: back to an ordinary node<br>`signalLevelAt`: reads a level<br>`addListener`: subscribes to level changes |
 | `DiscreteGraphImpl` | Default graph over `NetworkTopology`, `DiscreteNodeStore`, `DirtyQueue` and the solver; it never propagates by itself.<br>*Thread:* server thread.<br>*Keeps:* nothing of its own; the caller closes the node store and the queue it passed in. | `solver` / `dirtyQueue`: what the pipeline solver drives<br>`addNode`: registers a node, or registers it again and reports what it lost<br>`updateConnections`: nothing to do if they are the same<br>`setSourceLevel`: writes the level and notifies at once |
 | `DiscreteGraphListener` | Callback for a node whose level changed.<br>*Thread:* the propagating or mutating thread. | `onLevelChanged`: id, old level, new level |
-| `DiscreteNodeStore` | One off-heap byte per dense node index: level and source bit.<br>*Thread:* server thread.<br>*Keeps:* one `MemoryBackend` allocation, freed by `close`. | `packedState`: both fields in one read<br>`signalLevel` / `setSignalLevel`: level<br>`setSource`: source bit<br>`clear`: zeroes a slot<br>`ensureCapacity`: grows the block |
+| `DiscreteNodeStore` | One byte per dense node index: level and source bit.<br>*Thread:* server thread.<br>*Keeps:* one array until `close`. | `packedState`: both fields in one read<br>`signalLevel` / `setSignalLevel`: level<br>`setSource`: source bit<br>`clear`: zeroes a slot<br>`ensureCapacity`: grows the array |
 | `PropagationBudget` | Cap on the nodes one propagation pass takes. | `maxNodesPerPass`: the cap<br>`standard`: 4096 |
 | `SignalSolver` | Brings levels up to date as the game's light does: what lost its source goes dark first, then the light that is left comes back in from the strongest. Looks only at what changes and what is next to it.<br>*Thread:* server thread.<br>*Keeps:* scratch arrays sized to the budget and a table by dense index.<br>*If it fails:* nodes beyond the budget stay dirty for the next pass. | `propagate`: one pass, returns how many nodes have another level<br>`darkenIfUnfed` / `light`: the two halves<br>`report`: tells listeners once per node, with the level it had |
 
@@ -361,7 +367,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `JniPhysicsKernel` | Static JNI binding of `celeris_physics`.<br>*Keeps:* loaded library for the JVM's life.<br>*If it fails:* class init throws; selection moves on. | `step`: one work unit<br>`broadphase`: pair search<br>`ISA`: active/forced ISA control |
 | `SegmentPhysicsFactory` | Factory of the FFM native engine (ffm source set). | `newBatch`: `SegmentBodyBatch`<br>`newTerrain`: `SegmentTerrain`<br>`kernel`: for tests |
 | `PhysicsKernel` | Interface of a step/broadphase over a `MemorySegment` slab. | `step`, `broadphase`, `name` |
-| `NativePhysicsKernel` | FFM binding with critical/trivial downcalls.<br>*Keeps:* library in `Arena.global()`.<br>*If it fails:* constructor throws; Java kernel is used. | `step`: `cp_step`<br>`broadphase`: `cp_broadphase`<br>`activeIsa` / `forceIsa`: ISA control |
+| `NativePhysicsKernel` | FFM binding with ordinary downcalls, which hold no safepoint up.<br>*Keeps:* library in `Arena.global()`.<br>*If it fails:* constructor throws; Java kernel is used. | `step`: `cp_step`<br>`broadphase`: `cp_broadphase`<br>`activeIsa` / `forceIsa`: ISA control |
 | `SegmentBodyBatch` | Batch over one block of a shared arena.<br>*Keeps:* `Arena.ofShared`, closed by `close`. | `stepChunk`: FFM step<br>`broadphase`: FFM broadphase<br>`close`: idempotent |
 | `SegmentTerrain` | Terrain in `MemorySegment`s with the `cp_terrain` header.<br>*Keeps:* tables arena and a separate pages arena, closed by `close`. | `HEADER`: struct layout<br>`resizePages`: new arena, copy, close old<br>`originChanged`: mirrors origin |
 | `BodyLayout` | Column layout, ABI version and work-unit sizing; mirrors the C header. | `unit`: bodies per work unit<br>`f64Offset` / `u32Offset`: column offsets<br>`blockBytes`: off-heap allocation size<br>`signature`: ABI check value<br>`bucketCount`: hash buckets |
@@ -384,7 +390,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 
 | Class | What for | Its parts |
 |---|---|---|
-| `AsyncResultQueue` | Hands results from worker threads to one consumer thread without per-item allocation.<br>*Thread:* `offer` any; `drainTo` one.<br>*Keeps:* off-heap ring, freed by `close`.<br>*If it fails:* `offer` returns false when full. | `offer`: reserves a slot, stores the object, publishes<br>`drainTo`: consumes up to `maxItems` in order<br>`capacity`: power of two<br>`close`: frees the ring |
+| `AsyncResultQueue` | Hands results from worker threads to one consumer thread without per-item allocation.<br>*Thread:* `offer` any; `drainTo` one.<br>*Keeps:* a ring until `close`.<br>*If it fails:* `offer` returns false when full. | `offer`: reserves a slot, stores the object, publishes<br>`drainTo`: consumes up to `maxItems` in order<br>`capacity`: power of two<br>`close`: frees the ring |
 
 ### [`framework/ticking/`](../src/main/java/net/bichal/mods/celeris/framework/ticking/): Skipping ticks
 
@@ -485,8 +491,14 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `CMakeLists.txt` | Builds one shared library from pinned zstd 1.5.7 and libdeflate 1.25 releases with the JNI shims. | `ZSTD_EXPORTS`: the only zstd symbols exported for FFM<br>`add_test`: runs the two checks<br>`link options`: strips unused code; glibc floor |
 | `celeris_zstd_jni.c` | JNI shim over zstd for `ZstdJniBinding`; no JNIEnv calls.<br>*Keeps:* contexts created for Java, freed by its free calls. | `JNI_OnLoad`: JNI 1.8<br>`nativeCreateCCtx / nativeCreateDCtx`: contexts<br>`nativeCompressCCtx / nativeDecompressDCtx`: by address; errors as negative longs |
 | `celeris_zstd_jni.h` | Export macros and prototypes of the zstd shim. | `CELERIS_JNI`: mangled name prefix |
-| `celeris_deflate_jni.c` | JNI shim over libdeflate for `DeflateJniBinding`, on addresses and on Java arrays in place.<br>*Keeps:* compressors and decompressors, freed from Java. | `nativeCompress / nativeDecompress`: zlib format by address<br>`nativeCompressArray / nativeDecompressArray`: critical array access via JNIEnv table<br>`lock_array / unlock_array`: indices 222 and 223 |
+| `celeris_deflate_jni.c` | JNI shim over libdeflate for `DeflateJniBinding`, on addresses and on Java arrays: small ones in place, more than 32 KB on a copy, so that the garbage collector is not kept out.<br>*Keeps:* compressors and decompressors, freed from Java. | `nativeCompress / nativeDecompress`: zlib format by address<br>`nativeCompressArray / nativeDecompressArray`: array access via JNIEnv table<br>`lock_array / unlock_array`: indices 222 and 223<br>`copy_in / copy_region`: 200 and 208, in pieces |
 | `celeris_deflate_jni.h` | Prototypes and error codes of the deflate shim. | `CELERIS_DEFLATE_BAD_DATA / NO_SPACE / NO_ARRAY`: -1, -2, -3 |
+| `celeris_zstd_stream_jni.c` | JNI shim for zstd streams, on direct ByteBuffers. | `nativeCreateCompressor / nativeCreateDecompressor`: with their window<br>`nativeCompress`: flushes each piece<br>`address`: JNIEnv index 230 |
+| `celeris_zstd_stream_jni.h` | Prototypes of the stream shim. | `CELERIS_ZSTD_STREAM_JNI`: mangled name prefix |
+| `stream_check.c` | CTest: pieces come back through small destinations, later ones smaller, and bad data or windows are refused. | `main` |
+| `celeris_section_coder.cpp` | The model of `SectionCoder`, in one template for both ends; no C++ runtime. | `code_blocks` / `code_light`: a section<br>`pack`: places as the game packs them |
+| `celeris_section_coder.h` | Its JNI entry points. | `CELERIS_SECTION_JNI`: mangled name prefix |
+| `section_check.c` | CTest: sections come back, and damaged ones stay within bounds. | `main`: takes a number of rounds |
 | `version_check.c` | CTest: pinned zstd version and round trips by name and JNI. | `ffm_round_trips`: levels 1-22<br>`jni_round_trips`: context reuse and error return |
 | `deflate_check.c` | CTest: deflate shim round trips with a fake JNIEnv table. | `main`: levels 1-9, by address and by array, bad-input cases |
 
@@ -512,6 +524,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `GraphTestSupport` | Helper for graph tests: grid positions, direction masks, line builders, single-segment asserts, and a timed allocation-free tick assert. |
 | `LoadFailuresTest` | Proves the load failure list is formatted as text and that causes are unwrapped. |
 | `LongRingDirtyQueueTest` | Proves the dirty queue dedupes pending marks, accepts a re-mark after poll, grows past 64 bits, and loses no mark in a 400k-item producer race. |
+| `NetworkTopologyTest` | Proves the kept neighbours are those that both masks say, through 20,000 random edits. |
 | `MemoryBackendTest` | Proves each backend reuses handles, grows its table, aligns, refuses size overflow and bad bounds, honours fill and closed state, and survives 4-thread alloc and free. |
 | `MemoryBackends` | Helper that lists the memory backends available on this Minecraft version. |
 | `MemoryBusTest` | Proves memory channels are isolated, closing a bus frees its channels, and bad sizes are refused. |
@@ -556,6 +569,8 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `SegmentedGraphEditsTest` | Proves the graph matches the oracle after every place, break and rewire on a 9x9 grid over 40 seeds. |
 | `SegmentedGraphMutationTest` | Any change to a network leaves the segments that building it at once would, and the others untouched. |
 | `SquarePoolTest` | Squares never overlap, and all come back as one. |
+| `StreamCompressionTest` | Proves both stream formats give back every piece through any buffers, remember earlier ones, and refuse damage, oversized windows and use after close. |
+| `SectionCoderTest` | Proves sections and light come back in every packing, damage is harmless, and wrong arguments are refused. |
 | `TerrainQueryTest` | Proves the support query finds the nearest cube below, and modelled terrain stops at complex, unloaded and out-of-snapshot cells. |
 | `TransitClientSyncTest` | Proves the client item table matches the server simulation every tick in progress, order and count with no orphans, and that deltas take under a tenth of the bytes of streamed positions. |
 | `TransitDeltaTest` | Proves delta encode and decode are exact, the writer refuses bad input, truncated and corrupt messages are dropped whole, size guards hold, and motion interpolates. |

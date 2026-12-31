@@ -15,19 +15,14 @@ import java.lang.invoke.MethodHandle;
  * the unit sits in L1/L2 -- so the fixed cost of a downcall (a few ns) is paid
  * once per hundreds of bodies.
  *
- * <p>Both hot entry points are linked as critical/trivial: no thread-state
- * transition and no safepoint poll. A chunk call runs tens of microseconds,
- * which is the longest a GC safepoint can be held up by it; {@link
- * BodyLayout#CHUNK} bounds that.
+ * <p>They are ordinary downcalls: a critical or trivial one would save a few ns
+ * of tens of microseconds, and every safepoint would wait for it to end, which
+ * for the pairs of a large batch takes milliseconds.
  */
 @SuppressWarnings({"Since15", "preview", "RedundantSuppression"})
 final class NativePhysicsKernel implements PhysicsKernel, NativeKernel.Control {
 
     private static final Linker LINKER = Linker.nativeLinker();
-    //? >=25 {
-    //private static final Linker.Option[] CRITICAL = { Linker.Option.critical(false) };
-    //?} else
-    private static final Linker.Option[] CRITICAL = { Linker.Option.isTrivial() };
 
     private final MethodHandle step;
     private final MethodHandle broadphase;
@@ -37,22 +32,20 @@ final class NativePhysicsKernel implements PhysicsKernel, NativeKernel.Control {
     NativePhysicsKernel() {
         SymbolLookup lib = SymbolLookup.libraryLookup(NativeKernel.extractLibrary(), Arena.global());
         MethodHandle abi = LINKER.downcallHandle(lib.find("cp_abi_version").orElseThrow(),
-                FunctionDescriptor.of(ValueLayout.JAVA_INT), CRITICAL);
+                FunctionDescriptor.of(ValueLayout.JAVA_INT));
         MethodHandle signature = LINKER.downcallHandle(lib.find("cp_layout_signature").orElseThrow(),
-                FunctionDescriptor.of(ValueLayout.JAVA_INT), CRITICAL);
+                FunctionDescriptor.of(ValueLayout.JAVA_INT));
         activeIsa = LINKER.downcallHandle(lib.find("cp_active_isa").orElseThrow(),
-                FunctionDescriptor.of(ValueLayout.JAVA_INT), CRITICAL);
+                FunctionDescriptor.of(ValueLayout.JAVA_INT));
         forceIsa = LINKER.downcallHandle(lib.find("cp_force_isa").orElseThrow(),
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         step = LINKER.downcallHandle(lib.find("cp_step").orElseThrow(),
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
-                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT),
-                CRITICAL);
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         broadphase = LINKER.downcallHandle(lib.find("cp_broadphase").orElseThrow(),
                 FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                         ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_DOUBLE,
-                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT),
-                CRITICAL);
+                        ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         try {
             NativeKernel.checkAbi((int) abi.invokeExact(), (int) signature.invokeExact());
         } catch (RuntimeException | Error e) {

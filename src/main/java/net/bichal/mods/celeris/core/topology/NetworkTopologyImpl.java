@@ -4,6 +4,8 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.bichal.mods.celeris.util.math.BranchlessTables;
 
+import java.util.Arrays;
+
 /**
  * Default NetworkTopology: dense-indexed adjacency over primitive arrays.
  *
@@ -15,16 +17,9 @@ import net.bichal.mods.celeris.util.math.BranchlessTables;
  * its own parallel SoA arrays by this same dense index -- a reassignment
  * would silently corrupt unrelated node state.
  *
- * <p>Neighbor resolution is computed on demand from a node's own
- * {@code ConnectionMask} (step + hash lookup per set direction bit, at
- * most 6 per node) rather than a materialized CSR adjacency array. For the
- * degree bound this graph ever has (six cardinal directions), a lookup in
- * {@code denseIndexById} per candidate direction is exactly as cheap as
- * walking a precomputed flat array would be, without the invalidation
- * bookkeeping a cached CSR structure would need on every structural
- * mutation -- so this deliberately trades a theoretically-flatter layout
- * for a simpler, still allocation-free and still O(1)-per-neighbor,
- * implementation.
+ * <p>The neighbors of each node, by direction, are kept too: a change of a node
+ * looks its six neighbors up once and brings both ends up to date, and those who
+ * walk the network, which happens far more often, look nothing up.
  */
 public final class NetworkTopologyImpl implements NetworkTopology {
 
@@ -32,6 +27,8 @@ public final class NetworkTopologyImpl implements NetworkTopology {
     private long[] idByDenseIndex = new long[64];
     private int[] connectionMaskByDenseIndex = new int[64];
     private boolean[] liveByDenseIndex = new boolean[64];
+    /** Six for each node, by direction: the dense index of the neighbor that it is joined to there, plus one; or 0. */
+    private int[] neighbors = new int[64 * NetworkTopology.MAX_NEIGHBORS];
 
     private final IntArrayList freeIndices = new IntArrayList();
     private int nextFreshIndex;
@@ -52,6 +49,7 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         idByDenseIndex[idx] = id.raw();
         connectionMaskByDenseIndex[idx] = connections.bits();
         liveByDenseIndex[idx] = true;
+        join(idx);
     }
 
     @Override
@@ -62,6 +60,7 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         }
         denseIndexById.remove(id.raw());
         connectionMaskByDenseIndex[idx] = 0;
+        join(idx);
         idByDenseIndex[idx] = 0L;
         liveByDenseIndex[idx] = false;
         freeIndices.add(idx);
@@ -74,7 +73,29 @@ public final class NetworkTopologyImpl implements NetworkTopology {
             addNode(id, connections);
             return;
         }
-        connectionMaskByDenseIndex[idx] = connections.bits();
+        if (connectionMaskByDenseIndex[idx] != connections.bits()) {
+            connectionMaskByDenseIndex[idx] = connections.bits();
+            join(idx);
+        }
+    }
+
+    /** Joins the node to those next to it, where both want to, and parts it from the others. */
+    private void join(int idx) {
+        long origin = idByDenseIndex[idx];
+        int mask = connectionMaskByDenseIndex[idx];
+        for (int dir = 0; dir < NetworkTopology.MAX_NEIGHBORS; dir++) {
+            int at = idx * NetworkTopology.MAX_NEIGHBORS + dir, back = BranchlessTables.opposite(dir);
+            boolean wanted = (mask & 1 << dir) != 0;
+            if (!wanted && neighbors[at] == 0) {
+                continue;
+            }
+            int other = wanted ? denseIndexById.get(NodeId.stepRaw(origin, dir)) : neighbors[at] - 1;
+            boolean joined = wanted && other >= 0 && (connectionMaskByDenseIndex[other] & 1 << back) != 0;
+            neighbors[at] = joined ? other + 1 : 0;
+            if (other >= 0) {
+                neighbors[other * NetworkTopology.MAX_NEIGHBORS + back] = joined ? idx + 1 : 0;
+            }
+        }
     }
 
     @Override
@@ -99,29 +120,17 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         return ConnectionMask.of(connectionMaskByDenseIndex[idx]);
     }
 
-    /**
-     * Hot-loop neighbor resolution: walks the mask bits on packed longs
-     * only -- no cursor, no {@link NodeId}, one hash probe per set bit.
-     */
     @Override
     public int neighborDenseIndices(int denseIndex, int[] out) {
-        if (denseIndex < 0 || denseIndex >= nextFreshIndex || !liveByDenseIndex[denseIndex]) {
+        if (denseIndex < 0 || denseIndex >= nextFreshIndex) {
             return 0;
         }
         int n = 0;
-        long originRaw = idByDenseIndex[denseIndex];
-        int remaining = connectionMaskByDenseIndex[denseIndex];
-        while (remaining != 0) {
-            int dir = Integer.numberOfTrailingZeros(remaining);
-            remaining &= remaining - 1;
-            int candidateIdx = denseIndexById.get(NodeId.stepRaw(originRaw, dir));
-            if (candidateIdx < 0) {
-                continue;
+        for (int at = denseIndex * NetworkTopology.MAX_NEIGHBORS, end = at + NetworkTopology.MAX_NEIGHBORS; at < end; at++) {
+            int neighbor = neighbors[at];
+            if (neighbor != 0) {
+                out[n++] = neighbor - 1;
             }
-            if ((connectionMaskByDenseIndex[candidateIdx] & (1 << BranchlessTables.opposite(dir))) == 0) {
-                continue; // not reciprocal yet
-            }
-            out[n++] = candidateIdx;
         }
         return n;
     }
@@ -150,14 +159,9 @@ public final class NetworkTopologyImpl implements NetworkTopology {
             return;
         }
         int newCapacity = Integer.highestOneBit(required - 1) << 1;
-        long[] grownIds = new long[newCapacity];
-        int[] grownMasks = new int[newCapacity];
-        boolean[] grownLive = new boolean[newCapacity];
-        System.arraycopy(idByDenseIndex, 0, grownIds, 0, idByDenseIndex.length);
-        System.arraycopy(connectionMaskByDenseIndex, 0, grownMasks, 0, connectionMaskByDenseIndex.length);
-        System.arraycopy(liveByDenseIndex, 0, grownLive, 0, liveByDenseIndex.length);
-        idByDenseIndex = grownIds;
-        connectionMaskByDenseIndex = grownMasks;
-        liveByDenseIndex = grownLive;
+        idByDenseIndex = Arrays.copyOf(idByDenseIndex, newCapacity);
+        connectionMaskByDenseIndex = Arrays.copyOf(connectionMaskByDenseIndex, newCapacity);
+        liveByDenseIndex = Arrays.copyOf(liveByDenseIndex, newCapacity);
+        neighbors = Arrays.copyOf(neighbors, Math.multiplyExact(newCapacity, NetworkTopology.MAX_NEIGHBORS));
     }
 }

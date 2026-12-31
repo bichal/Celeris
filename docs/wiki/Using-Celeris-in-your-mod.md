@@ -71,7 +71,7 @@ build for 1.21.10 also runs on Minecraft 1.21.5 and 1.21.6, for mods whose jar s
 | `health` | Turns off the part of your mod that fails, instead of the game. |
 | `client` | Screens and OpenGL helpers. Never call it on a server. |
 | `core.memory` | Off-heap memory, and compression with zstd (or deflate for network packets). |
-| `core.concurrency` | `MpscRingBuffer`, a lock-free queue on off-heap memory. Many threads can add to it, and one thread reads from it. |
+| `core.concurrency` | `MpscRingBuffer`, a lock-free queue. Many threads can add to it, and one thread reads from it. |
 | `framework.async` | `AsyncResultQueue`: hands results from worker threads to the game thread. |
 | `framework.ticking` | `IdleTickFilter`: skips work while nothing is waiting. |
 | `framework.capability` and `framework.query` | Capability caching and throttled queries. |

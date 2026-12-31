@@ -32,8 +32,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>The presence bitset is made of fixed chunks that are never copied or
  * replaced once installed, so growing it cannot lose a bit that a concurrent
  * {@link #poll()} clears. An index published while the ring is full goes to an
- * overflow list instead of being dropped. The ring is off-heap: {@link #close()}
- * frees it.
+ * overflow list instead of being dropped. {@link #close()}
+ * lets the ring go.
  */
 public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
 
@@ -170,7 +170,7 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
         return ring.size() + overflowSize.get();
     }
 
-    /** Frees the off-heap ring. The queue must not be used afterwards. */
+    /** Lets the ring go. The queue must not be used afterwards. */
     @Override
     public void close() {
         ring.close();

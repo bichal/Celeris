@@ -37,8 +37,8 @@ native/
   (`JavaPhysicsKernel`) on every ISA; `PhysicsParityTest` and `cp_selftest`
   enforce it. FMA is used only in `CP_MODE_FUSED`, where it is the defined semantics.
 - **No allocation, no exceptions, no callbacks into Java.** Every buffer comes from
-  the caller, so the entry points can be linked as critical (no thread-state
-  transition).
+  the caller. The entry points are not linked as critical all the same: that would
+  save nanoseconds, and keep the garbage collector waiting for the whole call.
 - **AVX2 by default.** The vector passes are a small share of a step; collision is
   gather-bound scalar code. On the CPUs measured, AVX-512's frequency/power
   transitions cost more than its wider lanes win. `-Dceleris.physics.isa=avx512`

@@ -2,9 +2,10 @@
  * the same library as zstd so the jar carries no second native file. Same
  * rules as celeris_zstd_jni.h: plain integers, no jni.h.
  *
- * The *Array functions work on Java byte arrays in place. They need two JNIEnv
- * functions, taken from the function table by the indices the JNI
- * specification fixes for them (GetPrimitiveArrayCritical 222,
+ * The *Array functions work on small Java byte arrays in place, and on a copy
+ * of large ones. They need four JNIEnv functions, taken from the function table
+ * by the indices the JNI specification fixes for them (GetByteArrayRegion 200,
+ * SetByteArrayRegion 208, GetPrimitiveArrayCritical 222,
  * ReleasePrimitiveArrayCritical 223).
  *
  * Bound by net.bichal.mods.celeris.core.memory.DeflateJniBinding.
