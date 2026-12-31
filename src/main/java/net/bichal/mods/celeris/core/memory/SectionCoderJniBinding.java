@@ -8,7 +8,7 @@ package net.bichal.mods.celeris.core.memory;
 final class SectionCoderJniBinding {
 
     static {
-        System.load(ZstdLibrary.path().toAbsolutePath().toString());
+        ZstdLibrary.Jni.load();
     }
 
     private SectionCoderJniBinding() {

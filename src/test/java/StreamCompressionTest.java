@@ -306,4 +306,26 @@ class StreamCompressionTest {
             fail(e);
         }
     }
+
+    @TestFactory
+    Stream<DynamicTest> heapPacketsWithChangingLimits() {
+        return each(format -> {
+            Random random = new Random(17);
+            ByteBuffer input = ByteBuffer.allocate(1024), packed = ByteBuffer.allocate(1024), back = ByteBuffer.allocate(1024);
+            try (var out = StreamCompression.compressor(format, 3, 17);
+                 var in = StreamCompression.decompressor(format, 17)) {
+                for (int i = 0; i < 400; i++) {
+                    random.nextBytes(input.array());
+                    int size = 20 + random.nextInt(181);
+                    input.clear().position(9).limit(9 + size);
+                    packed.clear().position(7).limit(7 + size + 64);
+                    assertTrue(out.compress(input.asReadOnlyBuffer(), packed));
+                    back.clear().position(3).limit(4 + size);
+                    assertTrue(in.decompress(packed.flip().position(7), back));
+                    assertEquals(input, back.flip().position(3));
+                    assertFalse(packed.hasRemaining());
+                }
+            }
+        });
+    }
 }

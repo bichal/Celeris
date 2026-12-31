@@ -2,7 +2,6 @@ package net.bichal.mods.celeris.framework.async;
 
 import net.bichal.mods.celeris.core.concurrency.MpscRingBuffer;
 
-import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 
 /**
@@ -19,26 +18,8 @@ import java.util.function.Consumer;
  * drain-at-start-of-tick loop. That works, but it costs one heap allocation
  * per queued item (the linked-queue node) plus a CAS per {@code offer}/
  * {@code poll}. {@link AsyncResultQueue} is a drop-in replacement for that
- * exact pattern, backed by {@link MpscRingBuffer}: the ring only ever
- * transports an 8-byte slot index, never the result object itself, so
- * publishing a result costs one CAS and one long store, with the Java
- * object living in a fixed, pre-sized array instead of a fresh node.
- *
- * <h2>How results are stored</h2>
- * Result objects can't live in the ring buffer, which holds numbers only, so
- * they're held in a fixed-size {@link
- * AtomicReferenceArray}, one slot per ring slot. {@link #offer} reserves a
- * slot via {@link MpscRingBuffer#reserveSlot}, writes the object into
- * {@code slots[index]}, <i>then</i> publishes via {@link
- * MpscRingBuffer#publishReserved(long, long)} -- see {@link #offer} for why
- * that ordering is the part that actually has to be correct.
- * <p>
- * The ring's own 8-byte payload carries no information here (the object
- * reference is the real payload, living in {@code slots}) -- {@code offer}
- * publishes a constant {@code 0L} and {@code drainTo} never reads it back.
- * This is exactly what the {@code long}-valued fast-path overloads on
- * {@link MpscRingBuffer} exist for: no scratch memory of any kind is needed
- * on either the producer or consumer side, on either backend.
+ * exact pattern. The ring publishes slot numbers and protects the
+ * corresponding references in a plain array.
  *
  * <h2>Contract</h2>
  * <ul>
@@ -72,30 +53,17 @@ import java.util.function.Consumer;
 public final class AsyncResultQueue<T> implements AutoCloseable {
 
     private final MpscRingBuffer ring;
-    private final AtomicReferenceArray<T> slots;
+    private Object[] slots;
     private final int capacity;
 
     public AsyncResultQueue(int capacityPow2) {
         this.ring = new MpscRingBuffer(capacityPow2, Long.BYTES);
-        this.slots = new AtomicReferenceArray<>(capacityPow2);
+        this.slots = new Object[capacityPow2];
         this.capacity = capacityPow2;
     }
 
     /**
      * Offers a result from any worker thread. Never blocks.
-     * <p>
-     * Uses {@link MpscRingBuffer#reserveSlot}/{@link
-     * MpscRingBuffer#publishReserved(long, long)} (the split-publish API)
-     * rather than {@link MpscRingBuffer#tryPublishIndexed(long)}
-     * deliberately: {@code tryPublishIndexed} performs its release-store --
-     * making the slot visible to the consumer -- before returning the
-     * index, which would leave no safe window to write {@code
-     * slots[index]} beforehand. The split API reserves the slot first,
-     * lets us write the Java object reference into {@code slots[index]},
-     * and only then publishes -- so the object write happens-before the
-     * release the consumer's {@code drainTo} synchronizes with, exactly
-     * the ordering this class needs.
-     *
      * @return {@code true} if accepted, {@code false} if the queue is
      *         currently full (the consumer is falling behind) -- the caller
      *         decides whether to drop, log, or retry.
@@ -113,7 +81,7 @@ public final class AsyncResultQueue<T> implements AutoCloseable {
 
         // A plain write is enough: the release store that publishes the slot
         // below orders it, and the consumer reads it after its acquire load.
-        slots.setPlain(index, result);
+        slots[index] = result;
         ring.publishReservedNoPayload(ticket);
         return true;
     }
@@ -134,18 +102,12 @@ public final class AsyncResultQueue<T> implements AutoCloseable {
             long slotIndex = ring.peekIndexedNoPayload();
             if (slotIndex < 0) break;
             int idx = (int) slotIndex;
-            // Safe without a null-check-and-retry: offer() writes
-            // slots[idx] via reserveSlot()/publishReserved(), and
-            // publishReserved's release-store is exactly what this
-            // getStateAcquire (inside tryConsumeIndexedNoPayload) synchronizes
-            // with. The object write happens-before the release, so it is
-            // guaranteed visible here. If this ever observes null, that
-            // means offer() was changed to publish before writing --
-            // see offer()'s javadoc for why that ordering must not happen.
-            T result = slots.getPlain(idx);
+            // The acquire in peek pairs with the release after storing this reference.
+            @SuppressWarnings("unchecked")
+            T result = (T) slots[idx];
             // Cleared before the slot is released (a release store), so the
             // producer that reuses it -- after an acquire -- writes after this.
-            slots.setPlain(idx, null);
+            slots[idx] = null;
             ring.releaseConsumedNoPayload();
             consumer.accept(result);
             drained++;
@@ -160,5 +122,6 @@ public final class AsyncResultQueue<T> implements AutoCloseable {
     @Override
     public void close() {
         ring.close();
+        slots = null;
     }
 }

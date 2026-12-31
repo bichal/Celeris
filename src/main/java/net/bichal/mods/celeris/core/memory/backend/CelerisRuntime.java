@@ -45,7 +45,9 @@ public final class CelerisRuntime {
      */
     private static final String[] OFF_HEAP_BACKEND_CLASSES = {FFM_BACKEND_CLASS, UNSAFE_BACKEND_CLASS};
 
-    private static volatile MemoryBackend backend;
+    private static final class Selected {
+        static final MemoryBackend BACKEND = selectBackend();
+    }
 
     private CelerisRuntime() {
     }
@@ -74,16 +76,7 @@ public final class CelerisRuntime {
     }
 
     public static MemoryBackend backend() {
-        MemoryBackend existing = backend;
-        if (existing != null) {
-            return existing;
-        }
-        synchronized (CelerisRuntime.class) {
-            if (backend == null) {
-                backend = selectBackend();
-            }
-            return backend;
-        }
+        return Selected.BACKEND;
     }
 
     private static MemoryBackend selectBackend() {

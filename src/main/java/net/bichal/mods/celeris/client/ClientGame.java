@@ -18,6 +18,11 @@ import java.nio.file.Path;
  */
 public final class ClientGame {
 
+    //? <26.4 {
+    private static java.lang.reflect.Method overlay, show;
+    private static java.lang.reflect.Field gui;
+    //?}
+
     private ClientGame() {
     }
 
@@ -28,14 +33,18 @@ public final class ClientGame {
         /*game.gui.setScreen(screen);
         *///?} else {
         try {
-            game.setScreen(screen);
-        } catch (NoSuchMethodError moved) { // from 26.2 on
-            try {
-                Gui.class.getMethod("setScreen", Screen.class)
-                        .invoke(game.gui, screen);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("this version of Minecraft shows screens in another way", e);
+            if (show == null) {
+                game.setScreen(screen);
+                return;
             }
+        } catch (NoSuchMethodError moved) { // from 26.2 on
+            // Resolve once, on versions where it moved.
+        }
+        try {
+            if (show == null) show = Gui.class.getMethod("setScreen", Screen.class);
+            show.invoke(game.gui, screen);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("this version of Minecraft shows screens in another way", e);
         }
         //?}
     }
@@ -68,14 +77,18 @@ public final class ClientGame {
         /*return game.gui.overlay() != null;
         *///?} else {
         try {
-            return game.getOverlay() != null;
+            if (overlay == null) return game.getOverlay() != null;
         } catch (NoSuchMethodError moved) { // from 26.2 on
-            try {
-                Object gui = Minecraft.class.getField("gui").get(game);
-                return gui.getClass().getMethod("overlay").invoke(gui) != null;
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("this version of Minecraft shows its loading screen in another way", e);
+            // Resolve once, on versions where it moved.
+        }
+        try {
+            if (overlay == null) {
+                gui = Minecraft.class.getField("gui");
+                overlay = gui.get(game).getClass().getMethod("overlay");
             }
+            return overlay.invoke(gui.get(game)) != null;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("this version of Minecraft shows its loading screen in another way", e);
         }
         //?}
     }

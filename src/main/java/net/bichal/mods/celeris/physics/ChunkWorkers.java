@@ -47,6 +47,7 @@ public final class ChunkWorkers implements AutoCloseable {
     private static final ThreadLocal<boolean[]> IN_RUN = ThreadLocal.withInitial(() -> new boolean[1]);
 
     private final Thread[] threads;
+    private final AtomicIntegerArray parking;
     /** Slot s: claim counter at {@code 8 + s * STRIDE}, done counter 8 longs after it. */
     private final AtomicLongArray counters = new AtomicLongArray(8 + MAX_CONCURRENT_RUNS * STRIDE);
     /** 1 while slot s holds a run (including a single-threaded one); claimed by CAS. */
@@ -62,12 +63,18 @@ public final class ChunkWorkers implements AutoCloseable {
 
     public ChunkWorkers(int threadCount) {
         threads = new Thread[Math.max(0, threadCount)];
-        for (int i = 0; i < threads.length; i++) {
-            int first = i % MAX_CONCURRENT_RUNS;
-            Thread t = new Thread(() -> workerLoop(first), "Celeris Physics Worker #" + i);
-            t.setDaemon(true);
-            threads[i] = t;
-            t.start();
+        parking = new AtomicIntegerArray(threads.length);
+        try {
+            for (int i = 0; i < threads.length; i++) {
+                int index = i;
+                Thread t = new Thread(null, () -> workerLoop(index), "Celeris Physics Worker #" + i, 0, false);
+                t.setDaemon(true);
+                threads[i] = t;
+                t.start();
+            }
+        } catch (Throwable failure) {
+            close();
+            throw failure;
         }
     }
 
@@ -131,7 +138,6 @@ public final class ChunkWorkers implements AutoCloseable {
         }
         int next = 8 + slot * STRIDE;
         int done = next + 8;
-        failures[slot] = null;
         int gen = generations.get(slot) + 1;
         // Retag the claim counter BEFORE publishing the new task: a worker
         // that read the previous generation may already be about to pick up
@@ -147,7 +153,9 @@ public final class ChunkWorkers implements AutoCloseable {
         // are other chunks for (a parked worker costs a futex wake, a spinning
         // one notices the new signal by itself).
         for (int i = 0, n = Math.min(threads.length, chunkCount - 1); i < n; i++) {
-            LockSupport.unpark(threads[i]);
+            if (parking.get(i) != 0) {
+                LockSupport.unpark(threads[i]);
+            }
         }
         drain(slot, task, chunkCount, gen);
         int spins = 0;
@@ -161,6 +169,7 @@ public final class ChunkWorkers implements AutoCloseable {
         tasks[slot] = null;
         Throwable t = failures[slot];
         if (t != null) {
+            failures[slot] = null;
             throw new IllegalStateException("Celeris physics worker failed", t);
         }
     }
@@ -168,23 +177,25 @@ public final class ChunkWorkers implements AutoCloseable {
     /** Runs chunks of slot {@code slot}'s run {@code gen} until none are left; whether it ran any. */
     private boolean drain(int slot, ChunkTask t, int n, int gen) {
         int next = 8 + slot * STRIDE;
-        boolean ran = false;
+        int ran = 0;
         while (true) {
             long v = counters.get(next);
             int c = (int) v;
             if ((int) (v >>> 32) != gen || c >= n) {
-                return ran;
+                // Publish all this thread's writes with one addition per drain.
+                if (ran != 0) {
+                    counters.addAndGet(next + 8, ran);
+                }
+                return ran != 0;
             }
             if (!counters.compareAndSet(next, v, v + 1)) {
                 continue;
             }
-            ran = true;
+            ran++;
             try {
                 t.run(c);
             } catch (Throwable e) {
                 failures[slot] = e;
-            } finally {
-                counters.incrementAndGet(next + 8);
             }
         }
     }
@@ -213,7 +224,13 @@ public final class ChunkWorkers implements AutoCloseable {
                 Thread.onSpinWait();
             }
             if (signal.get() == seen && !closed) {
-                LockSupport.park(this);
+                // Publish before rechecking: either we see the new signal or the caller sees us.
+                parking.set(first, 1);
+                if (signal.get() == seen && !closed) {
+                    LockSupport.park(this);
+                    Thread.interrupted();
+                }
+                parking.set(first, 0);
             }
         }
     }

@@ -33,8 +33,7 @@ public final class SectionCoder implements AutoCloseable {
         static final boolean AVAILABLE = probe();
     }
 
-    private static final class Cleaning {
-        static final Cleaner CLEANER = Cleaner.create();
+    private static final class Seeds {
         static final SecureRandom RANDOM = new SecureRandom();
     }
 
@@ -76,8 +75,8 @@ public final class SectionCoder implements AutoCloseable {
     }
 
     private SectionCoder() {
-        cleanable = Cleaning.CLEANER.register(this, state);
-        state.coder = SectionCoderJniBinding.nativeCreate(Cleaning.RANDOM.nextLong());
+        cleanable = ZstdLibrary.register(this, state);
+        state.coder = SectionCoderJniBinding.nativeCreate(Seeds.RANDOM.nextLong());
         if (state.coder == 0) {
             throw new OutOfMemoryError("Celeris: no native memory for a section coder");
         }

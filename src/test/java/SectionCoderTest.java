@@ -145,4 +145,41 @@ class SectionCoderTest {
         assertThrows(IllegalStateException.class, coder::start);
         assertThrows(IllegalStateException.class, () -> coder.finish(0));
     }
+
+    @Test
+    void matchesEarlierStreamsAcrossPaletteSizes() {
+        Random random = new Random(43);
+        char[] world = new char[LAYER + SECTION], kinds = new char[256];
+        byte[] light = new byte[SectionCoder.LIGHT];
+        int[] counts = new int[256];
+        for (int i = 0; i < kinds.length; i++) {
+            kinds[i] = (char) (50000 - i);
+        }
+        // Recorded with the original coder, keeping the same model between chunks.
+        try (SectionCoder coder = SectionCoder.create()) {
+            for (int hash : new int[]{581258639, -623791743, -844069038}) {
+                coder.start();
+                coder.ground();
+                for (int j = 0; j < 24; j++) {
+                    int size = 1 << (4 + j % 5);
+                    for (int i = LAYER; i < world.length; i++) {
+                        world[i] = (char) (i % 317 < 23 ? random.nextInt(size) : j % size);
+                    }
+                    coder.flag(true, j % 16, j % 2 == 1);
+                    coder.number(true, 14, j * 421);
+                    coder.takeBlocks(world, LAYER, kinds, size, counts);
+                    coder.writeBlocks(kinds, size);
+                    if (j % 2 == 0) {
+                        random.nextBytes(light);
+                    } else {
+                        java.util.Arrays.fill(light, (byte) 0);
+                    }
+                    coder.takeLight(light, 0);
+                    coder.writeLight(j % 2 == 0, world, LAYER);
+                    System.arraycopy(world, SECTION, world, 0, LAYER);
+                }
+                assertEquals(hash, java.util.Arrays.hashCode(coder.finish(2)));
+            }
+        }
+    }
 }

@@ -5,8 +5,6 @@
 #include "libdeflate.h"
 #include "celeris_deflate_jni.h"
 
-#define AS_PTR(type, v) ((type) (intptr_t) (v))
-
 /* Indices in the JNIEnv function table, from the JNI specification. */
 enum { GET_BYTE_ARRAY_REGION = 200, SET_BYTE_ARRAY_REGION = 208, GET_PRIMITIVE_ARRAY_CRITICAL = 222, RELEASE_PRIMITIVE_ARRAY_CRITICAL = 223 };
 /* Release modes: copy back if the VM handed out a copy, or do not. */
@@ -105,56 +103,58 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_DEFLATE_JNI(nativeDecompress)(
     return decompress(decompressor, AS_PTR(const void *, src), (size_t) srcSize, AS_PTR(void *, dst), (size_t) dstCapacity);
 }
 
+static int64_t code(int compress, int64_t ctx, uint8_t *in, size_t size, uint8_t *out, size_t capacity) {
+    return compress ? (int64_t) libdeflate_zlib_compress(AS_PTR(struct libdeflate_compressor *, ctx), in, size, out, capacity)
+                    : decompress(ctx, in, size, out, capacity);
+}
+
+static int32_t array(void *env, int compress, int64_t ctx, void *src, int32_t offset, int32_t size,
+        void *dst, int32_t start, int32_t capacity, uint8_t *address) {
+    int32_t written = CELERIS_DEFLATE_NO_ARRAY;
+    if (size > MOST_LOCKED || (!compress && capacity > 4 * MOST_LOCKED)) {
+        uint8_t *in = copy_in(env, src, offset, size, dst ? capacity : 0);
+        if (in == NULL) {
+            return CELERIS_DEFLATE_NO_ARRAY;
+        }
+        written = (int32_t) code(compress, ctx, in, (size_t) size, dst ? in + size : address, (size_t) capacity);
+        if (dst && written > 0) {
+            copy_region(env, SET_BYTE_ARRAY_REGION, dst, start, (size_t) written, in + size);
+        }
+        free(in);
+        return written;
+    }
+    uint8_t *in = lock_array(env, src);
+    if (in == NULL) {
+        return CELERIS_DEFLATE_NO_ARRAY;
+    }
+    uint8_t *out = dst ? lock_array(env, dst) : address;
+    if (out != NULL) {
+        written = (int32_t) code(compress, ctx, in + offset, (size_t) size, out + start, (size_t) capacity);
+        if (dst) {
+            unlock_array(env, dst, out, COPY_BACK);
+        }
+    }
+    unlock_array(env, src, in, ABORT);
+    return written;
+}
+
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_DEFLATE_JNI(nativeCompressArray)(
         void *env, void *cls, int64_t compressor, void *src, int32_t srcOffset, int32_t srcSize,
         void *dst, int32_t dstOffset, int32_t dstCapacity) {
     (void) cls;
-    size_t written = 0;
-    uint8_t *in = srcSize > MOST_LOCKED ? copy_in(env, src, srcOffset, srcSize, dstCapacity) : NULL;
-    if (in != NULL) {
-        written = libdeflate_zlib_compress(AS_PTR(struct libdeflate_compressor *, compressor),
-                in, (size_t) srcSize, in + srcSize, (size_t) dstCapacity);
-        copy_region(env, SET_BYTE_ARRAY_REGION, dst, dstOffset, written, in + srcSize);
-        free(in);
-        return (int32_t) written;
-    }
-    in = lock_array(env, src);
-    if (in == NULL) {
-        return 0;
-    }
-    uint8_t *out = lock_array(env, dst);
-    if (out != NULL) {
-        written = libdeflate_zlib_compress(AS_PTR(struct libdeflate_compressor *, compressor),
-                in + srcOffset, (size_t) srcSize, out + dstOffset, (size_t) dstCapacity);
-        unlock_array(env, dst, out, COPY_BACK);
-    }
-    unlock_array(env, src, in, ABORT);
-    return (int32_t) written;
+    return array(env, 1, compressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity, NULL);
 }
 
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_DEFLATE_JNI(nativeDecompressArray)(
         void *env, void *cls, int64_t decompressor, void *src, int32_t srcOffset, int32_t srcSize,
         void *dst, int32_t dstOffset, int32_t dstCapacity) {
     (void) cls;
-    int64_t written = CELERIS_DEFLATE_NO_ARRAY;
-    uint8_t *in = srcSize > MOST_LOCKED || dstCapacity > 4 * MOST_LOCKED ? copy_in(env, src, srcOffset, srcSize, dstCapacity) : NULL;
-    if (in != NULL) {
-        written = decompress(decompressor, in, (size_t) srcSize, in + srcSize, (size_t) dstCapacity);
-        if (written > 0) {
-            copy_region(env, SET_BYTE_ARRAY_REGION, dst, dstOffset, (size_t) written, in + srcSize);
-        }
-        free(in);
-        return (int32_t) written;
-    }
-    in = lock_array(env, src);
-    if (in == NULL) {
-        return CELERIS_DEFLATE_NO_ARRAY;
-    }
-    uint8_t *out = lock_array(env, dst);
-    if (out != NULL) {
-        written = decompress(decompressor, in + srcOffset, (size_t) srcSize, out + dstOffset, (size_t) dstCapacity);
-        unlock_array(env, dst, out, COPY_BACK);
-    }
-    unlock_array(env, src, in, ABORT);
-    return (int32_t) written;
+    return array(env, 0, decompressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity, NULL);
+}
+
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_DEFLATE_JNI(nativeDecompressToAddress)(
+        void *env, void *cls, int64_t decompressor, void *src, int32_t srcOffset, int32_t srcSize,
+        int64_t dst, int32_t dstCapacity) {
+    (void) cls;
+    return array(env, 0, decompressor, src, srcOffset, srcSize, NULL, 0, dstCapacity, AS_PTR(uint8_t *, dst));
 }

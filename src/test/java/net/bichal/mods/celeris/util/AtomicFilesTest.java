@@ -90,4 +90,20 @@ class AtomicFilesTest {
         assertTrue(Files.isSymbolicLink(link));
         assertArrayEquals(bytes("new"), Files.readAllBytes(file));
     }
+
+    @Test
+    void aRelativeLinkCanPrecedeItsTarget() throws IOException {
+        Path link = directory.resolve("link");
+        try {
+            Files.createSymbolicLink(link, Path.of("subdir", "settings"));
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "no links here");
+        }
+        AtomicFiles.write(link, bytes("first"));
+        assertTrue(Files.isSymbolicLink(link));
+        assertEquals("first", Files.readString(directory.resolve("subdir/settings")));
+        Path loop = Files.createSymbolicLink(directory.resolve("loop"), Path.of("loop"));
+        assertThrows(java.nio.file.FileSystemLoopException.class, () -> AtomicFiles.write(loop, bytes("no")));
+        assertTrue(Files.isSymbolicLink(loop));
+    }
 }

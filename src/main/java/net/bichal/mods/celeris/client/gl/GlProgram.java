@@ -69,9 +69,7 @@ public final class GlProgram {
         if (linked) {
             return true;
         }
-        if (refused != null) {
-            throw new IllegalStateException(refused);
-        }
+        requireLive();
         if (inBackground && GL20.glGetProgrami(id, COMPLETION_STATUS) == GL11.GL_FALSE) {
             return false;
         }
@@ -79,17 +77,25 @@ public final class GlProgram {
         return true;
     }
 
+    private void requireLive() {
+        if (id == 0) throw new IllegalStateException(refused != null ? refused : name + " was deleted");
+    }
+
     private void finishLink() {
         if (GL20.glGetProgrami(id, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            StringBuilder log = new StringBuilder(GL20.glGetProgramInfoLog(id));
-            for (int shader : shaders) {
-                log.append('\n').append(GL20.glGetShaderInfoLog(shader));
+            try {
+                StringBuilder log = new StringBuilder(GL20.glGetProgramInfoLog(id));
+                for (int shader : shaders) {
+                    log.append('\n').append(GL20.glGetShaderInfoLog(shader));
+                }
+                refused = "shader " + name + " does not compile: " + log.toString().strip();
+            } finally {
+                delete();
             }
-            delete();
-            refused = "shader " + name + " does not compile: " + log.toString().strip();
             throw new IllegalStateException(refused);
         }
         for (int i = 0; i < shaders.length; i++) {
+            GL20.glDetachShader(id, shaders[i]);
             GL20.glDeleteShader(shaders[i]);
             shaders[i] = 0; // which delete() may be told to delete again
         }
@@ -99,12 +105,14 @@ public final class GlProgram {
     /** Makes it the current one, waiting for it if needed. */
     public void use() {
         if (!linked) {
+            requireLive();
             finishLink(); // LINK_STATUS itself waits, even with parallel compilation
         }
         GL20.glUseProgram(id);
     }
 
     private int at(String uniform) {
+        if (!linked) requireLive();
         return uniforms.computeIfAbsent(uniform, key -> GL20.glGetUniformLocation(id, key));
     }
 
@@ -130,6 +138,8 @@ public final class GlProgram {
                 }
             }
             id = 0;
+            linked = false;
+            uniforms.clear();
         }
     }
 

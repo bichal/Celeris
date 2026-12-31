@@ -32,18 +32,4 @@ final class GraphNodeState {
     static boolean has(int maskBits, int directionIndex) {
         return (maskBits & (1 << directionIndex)) != 0;
     }
-
-    /**
-     * The single connection direction other than {@code incoming}, or
-     * {@code -1} if there isn't exactly one such direction (used while
-     * tracing a straight-through node: clear the incoming bit and read off
-     * whatever single bit remains).
-     */
-    static int outgoingOtherThan(int maskBits, int incoming) {
-        int remaining = maskBits & ~(1 << incoming);
-        if (Integer.bitCount(remaining) != 1) {
-            return -1;
-        }
-        return Integer.numberOfTrailingZeros(remaining);
-    }
 }

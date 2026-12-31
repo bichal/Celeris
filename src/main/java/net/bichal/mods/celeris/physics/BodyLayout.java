@@ -143,11 +143,6 @@ public final class BodyLayout {
 
     /** Hash buckets the broadphase needs for this capacity (power of two, &gt;= 2 * capacity). */
     public static int bucketCount(int capacity) {
-        long want = (long) capacity * 2;
-        long t = 16;
-        while (t < want) {
-            t <<= 1;
-        }
-        return (int) t;
+        return capacity <= 8 ? 16 : Integer.highestOneBit(capacity - 1) << 2;
     }
 }

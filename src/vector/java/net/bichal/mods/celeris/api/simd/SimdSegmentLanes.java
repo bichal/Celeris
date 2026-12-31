@@ -22,6 +22,7 @@ final class SimdSegmentLanes {
     private static final VectorSpecies<Byte> B = ByteVector.SPECIES_PREFERRED;
     private static final VectorSpecies<Float> F = FloatVector.SPECIES_PREFERRED;
     private static final ByteOrder LE = ByteOrder.LITTLE_ENDIAN;
+    private static final ValueLayout.OfFloat FLOAT = ValueLayout.JAVA_FLOAT_UNALIGNED.withOrder(LE);
     private static final byte SIGN_FLIP = (byte) 0x80;
 
     private SimdSegmentLanes() {
@@ -111,27 +112,11 @@ final class SimdSegmentLanes {
     }
 
     static void loadFloats(Object segment, long offset, float[] dst, int dstIndex, int length) {
-        MemorySegment seg = (MemorySegment) segment;
-        int upper = F.loopBound(length);
-        int i = 0;
-        for (; i < upper; i += F.length()) {
-            FloatVector.fromMemorySegment(F, seg, offset + ((long) i << 2), LE).intoArray(dst, dstIndex + i);
-        }
-        for (; i < length; i++) {
-            dst[dstIndex + i] = seg.get(ValueLayout.JAVA_FLOAT_UNALIGNED, offset + ((long) i << 2));
-        }
+        MemorySegment.copy((MemorySegment) segment, FLOAT, offset, dst, dstIndex, length);
     }
 
     static void storeFloats(Object segment, long offset, float[] src, int srcIndex, int length) {
-        MemorySegment seg = (MemorySegment) segment;
-        int upper = F.loopBound(length);
-        int i = 0;
-        for (; i < upper; i += F.length()) {
-            FloatVector.fromArray(F, src, srcIndex + i).intoMemorySegment(seg, offset + ((long) i << 2), LE);
-        }
-        for (; i < length; i++) {
-            seg.set(ValueLayout.JAVA_FLOAT_UNALIGNED, offset + ((long) i << 2), src[srcIndex + i]);
-        }
+        MemorySegment.copy(src, srcIndex, (MemorySegment) segment, FLOAT, offset, length);
     }
 
     static void addFloats(Object dstSegment, long dstOffset, Object srcSegment, long srcOffset, int length) {
@@ -147,9 +132,9 @@ final class SimdSegmentLanes {
         }
         for (; i < length; i++) {
             long o = (long) i << 2;
-            dst.set(ValueLayout.JAVA_FLOAT_UNALIGNED, dstOffset + o,
-                    dst.get(ValueLayout.JAVA_FLOAT_UNALIGNED, dstOffset + o)
-                            + src.get(ValueLayout.JAVA_FLOAT_UNALIGNED, srcOffset + o));
+            dst.set(FLOAT, dstOffset + o,
+                    dst.get(FLOAT, dstOffset + o)
+                            + src.get(FLOAT, srcOffset + o));
         }
     }
 }

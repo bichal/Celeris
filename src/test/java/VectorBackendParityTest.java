@@ -89,4 +89,39 @@ class VectorBackendParityTest {
             }
         }
     }
+
+    @Test
+    void packedMasksClearThePartialWord() {
+        float[] values = randoms(193, 123);
+        values[63] = Float.NaN;
+        for (int n = 1; n <= values.length; n++) {
+            long[] bits = new long[(n + 63) >>> 6];
+            java.util.Arrays.fill(bits, -1L);
+            VectorOperations.thresholdMaskBits(values, bits, n, -1f);
+            for (int i = 0; i < bits.length * 64; i++) {
+                assertEquals(i < n && values[i] > -1f, (bits[i >>> 6] & (1L << i)) != 0);
+            }
+        }
+    }
+
+    @Test
+    void unalignedFloatCopiesIncludeTheTail() {
+        float[] src = randoms(132, 71);
+        src[2] = -0.0f;
+        for (MemoryBackend memory : MemoryBackends.all()) {
+            try (memory) {
+                long handle = memory.allocate(600, 8);
+                float[] dst = new float[src.length];
+                VectorOperations.storeFloats(memory, handle, 3, src, 1, 129);
+                VectorOperations.loadFloats(memory, handle, 3, dst, 2, 129);
+                assertEquals(0f, dst[1]);
+                assertEquals(0f, dst[131]);
+                for (int i = 0; i < 129; i++) {
+                    assertEquals(src[i + 1], dst[i + 2]);
+                    assertEquals(src[i + 1], memory.getFloat(handle, 3 + 4L * i));
+                }
+                memory.free(handle);
+            }
+        }
+    }
 }

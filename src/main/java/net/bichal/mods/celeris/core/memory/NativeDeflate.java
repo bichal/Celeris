@@ -70,7 +70,7 @@ public final class NativeDeflate {
         NativeContextPool pool = compressors(level);
         long compressor = pool.acquire();
         try {
-            return DeflateJniBinding.nativeCompressArray(compressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity);
+            return checked(DeflateJniBinding.nativeCompressArray(compressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity));
         } finally {
             pool.release(compressor);
         }
@@ -110,14 +110,31 @@ public final class NativeDeflate {
         Objects.checkFromIndexSize(srcOffset, srcSize, src.length);
         Objects.checkFromIndexSize(dstOffset, dstCapacity, dst.length);
         long decompressor = DECOMPRESSORS.acquire();
-        int written;
         try {
-            written = DeflateJniBinding.nativeDecompressArray(decompressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity);
+            return checked(DeflateJniBinding.nativeDecompressArray(decompressor, src, srcOffset, srcSize, dst, dstOffset, dstCapacity));
         } finally {
             DECOMPRESSORS.release(decompressor);
         }
+    }
+
+    /** Like the address overload, with compressed input in a Java array. The caller owns the destination. */
+    public static int decompress(byte[] src, int srcOffset, int srcSize, long dst, int dstCapacity) {
+        Objects.checkFromIndexSize(srcOffset, srcSize, src.length);
+        checkSizes(srcSize, dstCapacity);
+        if (dst == 0) {
+            throw new IllegalArgumentException("null destination");
+        }
+        long decompressor = DECOMPRESSORS.acquire();
+        try {
+            return checked(DeflateJniBinding.nativeDecompressToAddress(decompressor, src, srcOffset, srcSize, dst, dstCapacity));
+        } finally {
+            DECOMPRESSORS.release(decompressor);
+        }
+    }
+
+    private static int checked(int written) {
         if (written < NO_SPACE) {
-            throw new OutOfMemoryError("Celeris: the JVM gave no access to an array");
+            throw new OutOfMemoryError("Celeris: could not access or copy a deflate array");
         }
         return written;
     }

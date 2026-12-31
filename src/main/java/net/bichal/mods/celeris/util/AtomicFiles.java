@@ -7,6 +7,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemLoopException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -46,8 +47,12 @@ public final class AtomicFiles {
     /** {@link #write(Path, byte[])} for content that is not in one array. */
     public static void write(Path target, Content content) throws IOException {
         Path file = target.toAbsolutePath();
-        if (Files.isSymbolicLink(file) && Files.exists(file)) {
-            file = file.toRealPath(); // the link stays one: settings may be shared through it
+        // The link stays one: settings may be shared through it, before there are any too.
+        for (int links = 0; Files.isSymbolicLink(file); links++) {
+            if (links == 40) {
+                throw new FileSystemLoopException(target.toString());
+            }
+            file = file.resolveSibling(Files.readSymbolicLink(file));
         }
         Files.createDirectories(file.getParent());
         // Not createTempFile: its files, and so the final one, are readable by their owner only.

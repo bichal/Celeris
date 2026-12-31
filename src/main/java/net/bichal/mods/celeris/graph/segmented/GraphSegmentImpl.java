@@ -13,7 +13,7 @@ final class GraphSegmentImpl<T> implements GraphSegment<T> {
     private final long[] rawPositions;
     private final NodeId nodeA;
     private final NodeId nodeB;
-    private final PositionsView positionsView = new PositionsView();
+    private PositionsView positionsView;
     private final long id;
     private T payload;
 
@@ -38,6 +38,9 @@ final class GraphSegmentImpl<T> implements GraphSegment<T> {
 
     @Override
     public List<NodeId> positions() {
+        if (positionsView == null) {
+            positionsView = new PositionsView();
+        }
         return positionsView;
     }
 

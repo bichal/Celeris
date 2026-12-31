@@ -43,7 +43,13 @@ public final class EarlySettings {
         String value = settings.getProperty(name);
         if (value == null) {
             // Fabric's have the section in the name.
-            value = settings.stringPropertyNames().stream().filter(key -> key.endsWith("." + name)).findFirst().map(settings::getProperty).orElse(null);
+            String suffix = "." + name;
+            for (Object key : settings.keySet()) {
+                if (((String) key).endsWith(suffix)) {
+                    value = settings.getProperty((String) key);
+                    break;
+                }
+            }
         }
         if (value == null) {
             return otherwise;
@@ -51,7 +57,8 @@ public final class EarlySettings {
         if (file.toString().endsWith(".toml") && value.indexOf('#') >= 0) {
             value = value.substring(0, value.indexOf('#'));
         }
-        return Boolean.parseBoolean(value.trim());
+        value = value.strip();
+        return value.equalsIgnoreCase("true") || otherwise && !value.equalsIgnoreCase("false");
     }
 
     /** The one file the running loader and version use: another one may be left from before an update. */

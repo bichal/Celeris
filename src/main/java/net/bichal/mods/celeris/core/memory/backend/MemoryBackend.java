@@ -156,6 +156,11 @@ public interface MemoryBackend extends AutoCloseable {
         return null;
     }
 
+    /** Like {@link #byteBuffer}, but only for bulk copies. May be tied to a shared arena. */
+    default ByteBuffer copyView(long handle, long offset, int length) {
+        return byteBuffer(handle, offset, length);
+    }
+
     void copyFromHeap(long handle, long dstOffset, byte[] src, int srcOffset, int length);
 
     void copyToHeap(long handle, long srcOffset, byte[] dst, int dstOffset, int length);

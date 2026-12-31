@@ -197,4 +197,27 @@ class EntityBodyBridgeTest {
         batch.close();
         assertThrows(IllegalStateException.class, () -> batch.broadphase(0.1));
     }
+
+    @Test
+    void dirtyLastSlotSurvivesSwapAcrossWords() {
+        try (TerrainView t = PhysicsTestSupport.floorWorld(factory)) {
+            bridge = new EntityBodyBridge<>(factory.newBatch(4096, PhysicsMode.VANILLA, 0), accessor);
+            try (var entities = bridge) {
+                FakeEntity first = new FakeEntity(9.5, 5, 9.5);
+                first.removeOnVanillaTick = true;
+                entities.register(first);
+                for (int i = 1; i < 64; i++) {
+                    entities.register(new FakeEntity(0.5, 8, 0.5));
+                }
+                FakeEntity last = new FakeEntity(0.5, 8, 0.5);
+                entities.register(last);
+                last.y = 12;
+                entities.markDirty(last);
+                entities.tick(t, 0);
+                assertEquals(0, last.slot);
+                assertEquals(12 - 0.04, last.y);
+                assertEquals(-1, first.slot);
+            }
+        }
+    }
 }

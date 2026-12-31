@@ -12,7 +12,7 @@ final class DeflateJniBinding {
     static final int NO_SPACE = -2;
 
     static {
-        System.load(ZstdLibrary.path().toAbsolutePath().toString());
+        ZstdLibrary.Jni.load();
     }
 
     private DeflateJniBinding() {
@@ -41,4 +41,7 @@ final class DeflateJniBinding {
 
     static native int nativeDecompressArray(long decompressor, byte[] src, int srcOffset, int srcSize,
                                             byte[] dst, int dstOffset, int dstCapacity);
+
+    static native int nativeDecompressToAddress(long decompressor, byte[] src, int srcOffset, int srcSize,
+                                                long dst, int dstCapacity);
 }

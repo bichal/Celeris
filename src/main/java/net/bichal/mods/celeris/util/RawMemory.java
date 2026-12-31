@@ -21,10 +21,17 @@ public final class RawMemory {
     public final long address;
     public final long size;
 
-    private RawMemory(long raw, long address, long size) {
-        this.raw = raw;
-        this.address = address;
+    private RawMemory(long size, long alignment) {
+        long padding = alignment - 1;
+        raw = UNSAFE.allocateMemory(Math.max(1, size + padding));
+        address = (raw + padding) & -alignment;
         this.size = size;
+        try {
+            UNSAFE.setMemory(address, size, (byte) 0);
+        } catch (RuntimeException | Error failure) {
+            free();
+            throw failure;
+        }
     }
 
     private static Unsafe load() {
@@ -47,16 +54,16 @@ public final class RawMemory {
         if (size < 0 || alignment <= 0 || Long.bitCount(alignment) != 1 || size > Long.MAX_VALUE - alignment) {
             throw new IllegalArgumentException("Invalid allocation: size=" + size + ", alignment=" + alignment);
         }
-        // Always: how far malloc aligns depends on the platform and, for blocks of a few bytes, on their size.
-        long padding = alignment - 1;
-        long raw = UNSAFE.allocateMemory(Math.max(1, size + padding));
-        long address = (raw + padding) & -alignment;
-        UNSAFE.setMemory(address, size, (byte) 0);
-        return new RawMemory(raw, address, size);
+        return new RawMemory(size, alignment);
     }
 
-    public void free() {
-        UNSAFE.freeMemory(raw);
+    private boolean freed;
+
+    public synchronized void free() {
+        if (!freed) {
+            freed = true;
+            UNSAFE.freeMemory(raw);
+        }
     }
 
     /** Round-trips one value, so a JVM that forbids Unsafe memory access fails here and not mid-tick. */

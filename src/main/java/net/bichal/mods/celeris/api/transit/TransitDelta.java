@@ -2,6 +2,9 @@ package net.bichal.mods.celeris.api.transit;
 
 import net.bichal.mods.celeris.core.format.StateFormat;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
@@ -48,6 +51,7 @@ public final class TransitDelta {
     /** Largest base tick accepted: no operation's tick overflows. */
     private static final long MAX_BASE_TICK = Long.MAX_VALUE - MAX_TICK_DELTA;
 
+    private static final VarHandle INT = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
     private static final int OP_ENTER = 1;
     private static final int OP_LEAVE = 2;
     private static final int OP_MOVE = 3;
@@ -133,6 +137,10 @@ public final class TransitDelta {
                     || (hasMotion && !validMotion(progress, speed))) {
                 return false;
             }
+            // One check covers the tag, item, segment, two floats and tick delta.
+            if (buf.length - size < 1 + 5 + 9 + 8 + 3) {
+                buf = Arrays.copyOf(buf, buf.length << 1);
+            }
             put(op | (forward ? FORWARD_BIT : 0));
             putVarInt(item);
             if (hasSegment) {
@@ -155,17 +163,12 @@ public final class TransitDelta {
         }
 
         private void put(int b) {
-            if (size == buf.length) {
-                buf = Arrays.copyOf(buf, size << 1);
-            }
             buf[size++] = (byte) b;
         }
 
         private void putInt(int v) {
-            put(v >>> 24);
-            put(v >>> 16);
-            put(v >>> 8);
-            put(v);
+            INT.set(buf, size, v);
+            size += Integer.BYTES;
         }
 
         private void putVarInt(int v) {
@@ -198,7 +201,11 @@ public final class TransitDelta {
             return false;
         }
         Cursor c = new Cursor(data, length);
-        return parse(c, null) && parse(new Cursor(data, length), listener);
+        if (!parse(c, null)) {
+            return false;
+        }
+        c.pos = 0;
+        return listener == null || parse(c, listener);
     }
 
     private static final class Cursor {
@@ -221,7 +228,13 @@ public final class TransitDelta {
         }
 
         int int32() {
-            return u8() << 24 | u8() << 16 | u8() << 8 | u8();
+            if (end - pos < Integer.BYTES) {
+                bad = true;
+                return 0;
+            }
+            int value = (int) INT.get(data, pos);
+            pos += Integer.BYTES;
+            return value;
         }
 
         int varInt() {

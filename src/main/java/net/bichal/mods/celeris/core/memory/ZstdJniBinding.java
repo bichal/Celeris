@@ -14,7 +14,7 @@ package net.bichal.mods.celeris.core.memory;
 final class ZstdJniBinding implements ZstdBinding {
 
     static {
-        System.load(ZstdLibrary.path().toAbsolutePath().toString());
+        ZstdLibrary.Jni.load();
     }
 
     static final ZstdJniBinding INSTANCE = new ZstdJniBinding();

@@ -157,14 +157,13 @@ class GameCompressionTest {
     /** A chunk that barely compresses at one end and expands enormously at the other. */
     @Test
     void hugeExpansionIsRead() throws IOException {
-        byte[] data = new byte[90_000_000];
+        byte[] block = new byte[90_000];
         ByteArrayOutputStream jdk = new ByteArrayOutputStream();
         try (OutputStream out = new DeflaterOutputStream(jdk)) {
-            out.write(data);
+            for (int i = 0; i < 1000; i++) out.write(block);
         }
         try (InputStream in = DeflateStreams.inflating(new ByteArrayInputStream(jdk.toByteArray()))) {
-            byte[] back = in.readAllBytes();
-            assertEquals(data.length, back.length);
+            assertEquals(90_000_000, in.transferTo(OutputStream.nullOutputStream()));
         }
     }
 
@@ -225,5 +224,31 @@ class GameCompressionTest {
             data[i] = random.nextInt(6) == 0 ? (byte) random.nextInt(50) : (byte) (i / 97 % 11);
         }
         return data;
+    }
+
+    @Test
+    void slicedHeapPacketsDecodeToDirectMemory() {
+        for (int size : new int[]{1500, 200_000}) {
+            byte[] data = data(size);
+            ByteBuf in = Unpooled.buffer(size + 9).writeZero(9).writeBytes(data).slice(9, size);
+            ByteBuf out = Unpooled.buffer(size + 1024).slice(11, size + 512).clear().writeZero(7);
+            try {
+                PacketDeflate.encode(in, out);
+                assertEquals(size, readVarInt(out.skipBytes(7)));
+                int start = out.readerIndex();
+                ByteBuf result = PacketDeflate.decode(PooledByteBufAllocator.DEFAULT, out, size);
+                assertNotNull(result);
+                assertTrue(result.isDirect());
+                assertArrayEquals(data, bytes(result));
+                assertFalse(out.isReadable());
+                out.readerIndex(start);
+                out.writerIndex(out.writerIndex() - 1);
+                assertNull(PacketDeflate.decode(PooledByteBufAllocator.DEFAULT, out, size));
+                assertEquals(start, out.readerIndex());
+            } finally {
+                in.release();
+                out.release();
+            }
+        }
     }
 }

@@ -8,6 +8,8 @@ import net.bichal.mods.celeris.core.topology.NodeId;
 import net.bichal.mods.celeris.util.math.BranchlessTables;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -17,21 +19,9 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * Default {@link SegmentedGraph}: fuses straight runs of nodes into segments
- * (segmentByInteriorPos, segmentsByEndpointDir, rebuildAround,
- * findNearestJunction) on top of an injected {@link NetworkTopology}, which
- * owns the raw adjacency (which NodeId connects to which).
- *
- * <h2>Storage</h2>
- * <ul>
- *   <li>Keys are packed {@code NodeId.raw()} longs in fastutil maps -- no
- *       record hashing, no boxed {@code Integer} direction keys.</li>
- *   <li>Endpoint -> segment is a fixed {@code GraphSegmentImpl[6]} per
- *       endpoint (index = direction), replacing a {@code Map<Integer, _>}.</li>
- *   <li>{@link #segments()} is a live unmodifiable view over an
- *       {@code ArrayList}; segments store their index for O(1) swap-remove.
- *       No per-call copy (the pipeline calls this every tick).</li>
- * </ul>
+ * The topology owns the position index. A junction has six branch slots,
+ * while all interiors of a run share one slot.
+ * Segments keep their index in the live list for constant-time removal.
  * Mutations are single-threaded (server thread), matching NetworkTopologyImpl.
  */
 public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
@@ -39,8 +29,8 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
     private static final int DIRS = NetworkTopology.MAX_NEIGHBORS;
 
     private final NetworkTopology topology;
-    private final Long2ObjectOpenHashMap<GraphSegmentImpl<T>[]> segmentsByEndpointDir = new Long2ObjectOpenHashMap<>();
-    private final Long2ObjectOpenHashMap<GraphSegmentImpl<T>> segmentByInteriorPos = new Long2ObjectOpenHashMap<>();
+    @SuppressWarnings("unchecked")
+    private GraphSegmentImpl<T>[][] slots = (GraphSegmentImpl<T>[][]) new GraphSegmentImpl[64][];
     private final ArrayList<GraphSegmentImpl<T>> allSegments = new ArrayList<>();
     private final Collection<GraphSegment<T>> segmentsView = Collections.unmodifiableList(allSegments);
     private final Supplier<T> emptyPayload;
@@ -104,7 +94,7 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         }
         impl.dirtyQueued = true;
         if (dirtyCount == dirtyQueue.length) {
-            dirtyQueue = java.util.Arrays.copyOf(dirtyQueue, dirtyCount << 1);
+            dirtyQueue = Arrays.copyOf(dirtyQueue, dirtyCount << 1);
         }
         dirtyQueue[dirtyCount++] = impl;
     }
@@ -126,11 +116,11 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         // A listener that marked again may have grown (replaced) the queue: compact the current array.
         GraphSegmentImpl<T>[] batch = dirtyQueue;
         if (dirtyCount == n) {
-            java.util.Arrays.fill(batch, 0, n, null);
+            Arrays.fill(batch, 0, n, null);
             dirtyCount = 0;
         } else {
             System.arraycopy(batch, n, batch, 0, dirtyCount - n);
-            java.util.Arrays.fill(batch, dirtyCount - n, dirtyCount, null);
+            Arrays.fill(batch, dirtyCount - n, dirtyCount, null);
             dirtyCount -= n;
         }
         return reported;
@@ -153,13 +143,13 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
 
     @Override
     public GraphSegment<T> branchAt(NodeId id, int direction) {
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(id.raw());
+        GraphSegmentImpl<T>[] byDir = branches(id);
         return byDir == null ? null : byDir[direction];
     }
 
     @Override
     public void forEachBranchAt(NodeId id, SegmentVisitor<T> visitor) {
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(id.raw());
+        GraphSegmentImpl<T>[] byDir = branches(id);
         if (byDir == null) {
             return;
         }
@@ -172,12 +162,12 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
 
     @Override
     public void forEachNeighbor(GraphSegment<T> segment, SegmentVisitor<T> visitor) {
-        visitNeighbors(segment.nodeA().raw(), segment, visitor);
-        visitNeighbors(segment.nodeB().raw(), segment, visitor);
+        visitNeighbors(segment.nodeA(), segment, visitor);
+        visitNeighbors(segment.nodeB(), segment, visitor);
     }
 
-    private void visitNeighbors(long endpointRaw, GraphSegment<T> self, SegmentVisitor<T> visitor) {
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(endpointRaw);
+    private void visitNeighbors(NodeId endpoint, GraphSegment<T> self, SegmentVisitor<T> visitor) {
+        GraphSegmentImpl<T>[] byDir = branches(endpoint);
         if (byDir == null) {
             return;
         }
@@ -244,17 +234,21 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
 
     /** Adds the node, or changes the connections of one that is there. */
     private void setNode(NodeId id, ConnectionMask connections) {
-        if (isAlready(id, connections)) {
-            return;
+        if (changeNode(id, connections)) {
+            traceThrough(id);
         }
-        removeSegmentsThrough(id.raw());
-        topology.addNode(id, connections);
-        traceThrough(id);
     }
 
-    /** Block updates come often, and mostly say what is so already: the segments, and what is in them, stay. */
-    private boolean isAlready(NodeId id, ConnectionMask connections) {
-        return topology.denseIndexOf(id) >= 0 && topology.connectionsOf(id).equals(connections);
+    private boolean changeNode(NodeId id, ConnectionMask connections) {
+        int index = topology.denseIndexOf(id);
+        if (index >= 0) {
+            if (topology.connectionBitsAt(index) == connections.bits()) {
+                return false;
+            }
+            removeSegmentsThrough(index);
+        }
+        topology.addNode(id, connections);
+        return true;
     }
 
     @Override
@@ -276,46 +270,52 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         for (int i = 0; i < count; i++) {
             NodeId id = new NodeId(rawIds[i]);
             ConnectionMask connections = ConnectionMask.of(connectionBits[i]);
-            if (!isAlready(id, connections)) {
-                removeSegmentsThrough(rawIds[i]);
-                topology.addNode(id, connections);
+            if (changeNode(id, connections)) {
                 changed[changes++] = rawIds[i];
             }
         }
 
+        if (changes == 0) {
+            return;
+        }
+
         // Where the new runs start. A run is walked once however many of its nodes were added: positions already walked are not entered again.
         LongOpenHashSet affected = new LongOpenHashSet();
-        LongOpenHashSet walked = new LongOpenHashSet();
+        BitSet walked = new BitSet();
         for (int i = 0; i < changes; i++) {
             long raw = changed[i];
-            int bits = topology.connectionsOf(new NodeId(raw)).bits(); // the last ones, if it is there twice
+            int index = topology.denseIndexOf(new NodeId(raw));
+            if (walked.get(index)) {
+                continue;
+            }
+            int bits = topology.connectionBitsAt(index); // the last ones, if it is there twice
             if (GraphNodeState.isJunction(bits)) {
                 affected.add(raw);
             } else {
-                walked.add(raw);
+                walked.set(index);
                 collectJunctions(raw, bits, walked, affected);
             }
         }
 
         long[] junctions = affected.toLongArray();
-        java.util.Arrays.sort(junctions); // same result whatever the hash order
+        Arrays.sort(junctions); // same result whatever the hash order
         for (long raw : junctions) {
             traceFrom(new NodeId(raw));
         }
     }
 
     /** Adds to {@code out} the junction at the end of each straight run leaving {@code fromRaw} through {@code bits}. */
-    private void collectJunctions(long fromRaw, int bits, LongOpenHashSet walked, LongOpenHashSet out) {
+    private void collectJunctions(long fromRaw, int bits, BitSet walked, LongOpenHashSet out) {
         for (int rem = bits; rem != 0; rem &= rem - 1) {
             long current = fromRaw;
             int travelDir = Integer.numberOfTrailingZeros(rem);
             while (true) {
                 current = NodeId.stepRaw(current, travelDir);
-                NodeId currentId = new NodeId(current);
-                if (topology.denseIndexOf(currentId) < 0) {
+                int index = topology.denseIndexOf(new NodeId(current));
+                if (index < 0) {
                     break;
                 }
-                int currentBits = topology.connectionsOf(currentId).bits();
+                int currentBits = topology.connectionBitsAt(index);
                 if (GraphNodeState.isJunction(currentBits)) {
                     out.add(current);
                     break;
@@ -324,14 +324,10 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
                 if (!GraphNodeState.has(currentBits, incoming)) {
                     break; // its run passes by: this walk does not follow it, so it must not count as walked
                 }
-                if (!walked.add(current)) {
-                    break; // an earlier walk already covered the rest of this run, in both directions
-                }
-                int outgoing = GraphNodeState.outgoingOtherThan(currentBits, incoming);
-                if (outgoing == -1) {
+                if (walked.get(index)) {
                     break;
                 }
-                travelDir = outgoing;
+                walked.set(index);
             }
         }
     }
@@ -347,10 +343,11 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
     }
 
     private void removeNodeInternal(NodeId id) {
-        if (topology.denseIndexOf(id) < 0) {
+        int index = topology.denseIndexOf(id);
+        if (index < 0) {
             return;
         }
-        removeSegmentsThrough(id.raw());
+        removeSegmentsThrough(index);
         topology.removeNode(id);
     }
 
@@ -368,45 +365,38 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
      * Drops the segments that a node is on, before anything about it changes. No other can change with it: a run is
      * made of nothing but its own nodes.
      */
-    private void removeSegmentsThrough(long idRaw) {
-        GraphSegmentImpl<T> inside = segmentByInteriorPos.get(idRaw);
-        if (inside != null) {
-            unregisterSegment(inside);
+    private void removeSegmentsThrough(int index) {
+        GraphSegmentImpl<T>[] found = at(index);
+        if (found != null) {
+            for (GraphSegmentImpl<T> segment : found) {
+                if (segment != null) {
+                    unregisterSegment(segment);
+                }
+            }
         }
-        removeSegmentsTouching(idRaw);
     }
 
-    /** Makes the segments that a node is on, now that it is as it will be: those it ends, or the one that goes through it. */
     private void traceThrough(NodeId id) {
-        int bits = topology.connectionsOf(id).bits();
+        int index = topology.denseIndexOf(id);
+        int bits = topology.connectionBitsAt(index);
         if (GraphNodeState.isJunction(bits)) {
             traceFrom(id);
             return;
         }
-        // Straight: its run starts at the first junction behind it.
-        int behind = Integer.numberOfTrailingZeros(bits), ahead = BranchlessTables.opposite(behind);
-        long current = id.raw();
-        while (true) {
-            current = NodeId.stepRaw(current, behind);
-            NodeId currentId = new NodeId(current);
-            if (topology.denseIndexOf(currentId) < 0) {
-                return;
-            }
-            int currentBits = topology.connectionsOf(currentId).bits();
-            if (!GraphNodeState.has(currentBits, ahead)) {
-                return;
-            }
-            if (GraphNodeState.isJunction(currentBits)) {
-                traceSegment(currentId, ahead);
+        int behind = Integer.numberOfTrailingZeros(bits);
+        int current = index;
+        while ((current = topology.neighborInDirection(current, behind)) >= 0 && current != index) {
+            if (GraphNodeState.isJunction(topology.connectionBitsAt(current))) {
+                traceSegment(topology.nodeIdAt(current), current, BranchlessTables.opposite(behind));
                 return;
             }
         }
     }
 
-    /** Makes the segments that start at a junction and are not there yet. */
     private void traceFrom(NodeId junction) {
-        for (int rem = topology.connectionsOf(junction).bits(); rem != 0; rem &= rem - 1) {
-            traceSegment(junction, Integer.numberOfTrailingZeros(rem));
+        int index = topology.denseIndexOf(junction);
+        for (int rem = topology.connectionBitsAt(index); rem != 0; rem &= rem - 1) {
+            traceSegment(junction, index, Integer.numberOfTrailingZeros(rem));
         }
     }
 
@@ -416,27 +406,23 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         return segmentsView;
     }
 
-    /**
-     * Interior positions map 1:1 to a single segment, so that lookup is the
-     * hot-path fast case. A pos that is itself a node (endpoint/junction)
-     * is never in segmentByInteriorPos -- registerSegment only indexes
-     * strictly interior path positions -- so it must fall back to
-     * segmentsByEndpointDir. A junction touches multiple segments; any one
-     * of them is a valid answer here.
-     */
+    private GraphSegmentImpl<T>[] at(int index) {
+        return index >= 0 && index < slots.length ? slots[index] : null;
+    }
+
+    private GraphSegmentImpl<T>[] branches(NodeId id) {
+        GraphSegmentImpl<T>[] found = at(topology.denseIndexOf(id));
+        return found != null && found.length == DIRS ? found : null;
+    }
+
     @Override
     public GraphSegment<T> segmentAt(NodeId id) {
-        GraphSegmentImpl<T> interior = segmentByInteriorPos.get(id.raw());
-        if (interior != null) {
-            return interior;
-        }
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(id.raw());
-        if (byDir == null) {
-            return null;
-        }
-        for (int d = 0; d < DIRS; d++) {
-            if (byDir[d] != null) {
-                return byDir[d];
+        GraphSegmentImpl<T>[] found = at(topology.denseIndexOf(id));
+        if (found != null) {
+            for (GraphSegmentImpl<T> segment : found) {
+                if (segment != null) {
+                    return segment;
+                }
             }
         }
         return null;
@@ -444,7 +430,7 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
 
     @Override
     public Map<GraphSegment<T>, Integer> branchesAt(NodeId id) {
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(id.raw());
+        GraphSegmentImpl<T>[] byDir = branches(id);
         if (byDir == null) {
             return Map.of();
         }
@@ -464,26 +450,10 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         return result;
     }
 
-    private void removeSegmentsTouching(long idRaw) {
-        // Every segment touching idRaw is indexed under it as an endpoint;
-        // walk that array instead of scanning allSegments.
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(idRaw);
-        if (byDir == null) {
-            return;
-        }
-        for (int d = 0; d < DIRS; d++) {
-            GraphSegmentImpl<T> s = byDir[d];
-            if (s != null) {
-                unregisterSegment(s);
-            }
-        }
-    }
-
     private void unregisterSegment(GraphSegmentImpl<T> segment) {
         if (!tracking()) {
             structureVersion++;
-        }
-        if (tracking()) {
+        } else {
             if (segment.createdAt >= 0) {
                 createdInCall.set(segment.createdAt, null);
                 segment.createdAt = -1;
@@ -494,14 +464,10 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
             }
         }
         removeFromAll(segment);
-        removeEndpointEntry(segment.nodeA().raw(), segment);
-        removeEndpointEntry(segment.nodeB().raw(), segment);
-        int n = segment.positionCount();
-        for (int i = 1; i < n - 1; i++) {
-            long p = segment.rawPositionAt(i);
-            if (segmentByInteriorPos.get(p) == segment) {
-                segmentByInteriorPos.remove(p);
-            }
+        removeEndpointEntry(segment.nodeA(), segment);
+        removeEndpointEntry(segment.nodeB(), segment);
+        for (int i = 1, end = segment.positionCount() - 1; i < end; i++) {
+            slots[topology.denseIndexOf(new NodeId(segment.rawPositionAt(i)))] = null;
         }
     }
 
@@ -519,8 +485,9 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         segment.listIndex = -1;
     }
 
-    private void removeEndpointEntry(long endpointRaw, GraphSegmentImpl<T> segment) {
-        GraphSegmentImpl<T>[] byDir = segmentsByEndpointDir.get(endpointRaw);
+    private void removeEndpointEntry(NodeId endpoint, GraphSegmentImpl<T> segment) {
+        int index = topology.denseIndexOf(endpoint);
+        GraphSegmentImpl<T>[] byDir = slots[index];
         if (byDir == null) {
             return;
         }
@@ -533,66 +500,38 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
             }
         }
         if (!any) {
-            segmentsByEndpointDir.remove(endpointRaw);
+            slots[index] = null;
         }
     }
 
-    private void traceSegment(NodeId start, int firstStep) {
-        GraphSegmentImpl<T>[] startEndpoint = segmentsByEndpointDir.get(start.raw());
-        if (startEndpoint != null && startEndpoint[firstStep] != null) {
+    private void traceSegment(NodeId start, int index, int direction) {
+        GraphSegmentImpl<T>[] existing = at(index);
+        if (existing != null && existing[direction] != null) {
             return;
         }
-
         long[] path = pathScratch;
-        int count = 0;
-        path[count++] = start.raw();
-
-        long current = start.raw();
-        int travelDir = firstStep;
-
-        while (true) {
-            long next = NodeId.stepRaw(current, travelDir);
+        int count = 1;
+        path[0] = start.raw();
+        // Every non-junction is a straight pair. A reciprocal edge always continues in the same direction.
+        while ((index = topology.neighborInDirection(index, direction)) >= 0) {
             if (count == path.length) {
-                path = pathScratch = java.util.Arrays.copyOf(path, path.length << 1);
+                path = pathScratch = Arrays.copyOf(path, path.length << 1);
             }
-            path[count++] = next;
-
-            NodeId nextId = new NodeId(next);
-            int incoming = BranchlessTables.opposite(travelDir);
-            if (topology.denseIndexOf(nextId) < 0) {
+            path[count] = NodeId.stepRaw(path[count - 1], direction);
+            count++;
+            if (GraphNodeState.isJunction(topology.connectionBitsAt(index))) {
+                registerSegment(path, count, start, direction, new NodeId(path[count - 1]), BranchlessTables.opposite(direction));
                 return;
             }
-            int nextBits = topology.connectionsOf(nextId).bits();
-            if (!GraphNodeState.has(nextBits, incoming)) {
-                // A node exists there but does not itself list a connection
-                // back toward where we came from -- the link isn't
-                // reciprocal, so there is no real pipe continuing through it.
-                return;
-            }
-
-            if (GraphNodeState.isJunction(nextBits)) {
-                registerSegment(path, count, start, firstStep, nextId, incoming);
-                return;
-            }
-
-            int outgoing = GraphNodeState.outgoingOtherThan(nextBits, incoming);
-            if (outgoing == -1) {
-                return;
-            }
-
-            current = next;
-            travelDir = outgoing;
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private GraphSegmentImpl<T>[] endpointSlots(long endpointRaw) {
-        GraphSegmentImpl<T>[] slots = segmentsByEndpointDir.get(endpointRaw);
-        if (slots == null) {
-            slots = (GraphSegmentImpl<T>[]) new GraphSegmentImpl[DIRS];
-            segmentsByEndpointDir.put(endpointRaw, slots);
+    private GraphSegmentImpl<T>[] endpointSlots(NodeId endpoint) {
+        int index = topology.denseIndexOf(endpoint);
+        if (slots[index] == null) {
+            slots[index] = newSegmentArray(DIRS);
         }
-        return slots;
+        return slots[index];
     }
 
     /** The same for a run from either end; others may share it. */
@@ -640,10 +579,19 @@ public final class SegmentedGraphImpl<T> implements SegmentedGraph<T> {
         }
         segment.listIndex = allSegments.size();
         allSegments.add(segment);
-        endpointSlots(segment.nodeA().raw())[dirAtA] = segment;
-        endpointSlots(segment.nodeB().raw())[dirAtB] = segment;
-        for (int i = 1, n = segment.positionCount() - 1; i < n; i++) {
-            segmentByInteriorPos.put(segment.rawPositionAt(i), segment);
+        if (slots.length < topology.denseCapacity()) {
+            slots = Arrays.copyOf(slots, Math.max(slots.length * 2, topology.denseCapacity()));
+        }
+        endpointSlots(segment.nodeA())[dirAtA] = segment;
+        endpointSlots(segment.nodeB())[dirAtB] = segment;
+        if (segment.positionCount() > 2) {
+            GraphSegmentImpl<T>[] inside = newSegmentArray(1);
+            inside[0] = segment;
+            int index = topology.denseIndexOf(segment.nodeA());
+            for (int i = 1, end = segment.positionCount() - 1; i < end; i++) {
+                index = topology.neighborInDirection(index, dirAtA);
+                slots[index] = inside;
+            }
         }
     }
 }

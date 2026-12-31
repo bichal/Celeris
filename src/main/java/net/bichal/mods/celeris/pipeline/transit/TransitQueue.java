@@ -1,6 +1,6 @@
 package net.bichal.mods.celeris.pipeline.transit;
 
-import java.util.Arrays;
+import it.unimi.dsi.fastutil.Arrays;
 
 /**
  * Items travelling one way along a segment, in struct-of-arrays form: three
@@ -18,9 +18,12 @@ import java.util.Arrays;
  */
 public final class TransitQueue {
 
-    float[] progress = new float[4];
-    float[] speed = new float[4];
-    int[] handle = new int[4];
+    private static final float[] EMPTY = new float[0];
+    private static final int[] NO_HANDLES = new int[0];
+    float[] progress = EMPTY;
+    float[] speed = EMPTY;
+    int[] handle = NO_HANDLES;
+    int head;
     int size;
 
     /** Distance the head went past the exit in the last tick (used to carry motion across a junction). */
@@ -46,17 +49,17 @@ public final class TransitQueue {
 
     public float progressAt(int index) {
         checkIndex(index);
-        return progress[index];
+        return progress[head + index];
     }
 
     public float speedAt(int index) {
         checkIndex(index);
-        return speed[index];
+        return speed[head + index];
     }
 
     public int handleAt(int index) {
         checkIndex(index);
-        return handle[index];
+        return handle[head + index];
     }
 
     /** True while the head item sits at the exit node, waiting to be accepted. */
@@ -66,49 +69,54 @@ public final class TransitQueue {
 
     public void setSpeedAt(int index, float newSpeed) {
         checkIndex(index);
-        speed[index] = newSpeed;
+        speed[head + index] = newSpeed;
         settled = false;
         oddSpeed |= !(newSpeed >= 0f);
     }
 
-    /** Appends at the tail without any spacing check; {@code newProgress} must not exceed the current tail's. */
+    /** Also used to gather a batch before sorting it. */
     void addTail(int itemHandle, float itemSpeed, float newProgress) {
-        ensureCapacity(size + 1);
+        if (head + size == progress.length) {
+            makeRoom();
+        }
         settled = false;
         oddSpeed |= !(itemSpeed >= 0f);
-        progress[size] = newProgress;
-        speed[size] = itemSpeed;
-        handle[size] = itemHandle;
-        size++;
-    }
-
-    /** Inserts keeping the descending order; after existing items of equal progress. */
-    void insertSorted(int itemHandle, float itemSpeed, float newProgress) {
-        ensureCapacity(size + 1);
-        settled = false;
-        oddSpeed |= !(itemSpeed >= 0f);
-        int at = size;
-        while (at > 0 && progress[at - 1] < newProgress) {
-            at--;
-        }
-        if (at < size) {
-            System.arraycopy(progress, at, progress, at + 1, size - at);
-            System.arraycopy(speed, at, speed, at + 1, size - at);
-            System.arraycopy(handle, at, handle, at + 1, size - at);
-        }
+        int at = head + size++;
         progress[at] = newProgress;
         speed[at] = itemSpeed;
         handle[at] = itemHandle;
-        size++;
+    }
+
+    /** Keep equal arrivals in input order. As with insertion, nothing crosses a NaN. */
+    void sortByProgress() {
+        int start = head;
+        for (int i = head; i < head + size; i++) {
+            if (Float.isNaN(progress[i])) {
+                start = i + 1;
+            } else if (i > start && progress[i] > progress[i - 1]) {
+                while (i + 1 < head + size && !Float.isNaN(progress[i + 1])) {
+                    i++;
+                }
+                Arrays.mergeSort(start, i + 1,
+                        (a, b) -> progress[a] == progress[b] ? 0 : Float.compare(progress[b], progress[a]),
+                        this::swap);
+            }
+        }
+    }
+
+    private void swap(int a, int b) {
+        float p = progress[a], s = speed[a];
+        int h = handle[a];
+        progress[a] = progress[b];
+        speed[a] = speed[b];
+        handle[a] = handle[b];
+        progress[b] = p;
+        speed[b] = s;
+        handle[b] = h;
     }
 
     void removeHead() {
-        size--;
-        if (size > 0) {
-            System.arraycopy(progress, 1, progress, 0, size);
-            System.arraycopy(speed, 1, speed, 0, size);
-            System.arraycopy(handle, 1, handle, 0, size);
-        }
+        head = --size == 0 ? 0 : head + 1;
         blocked = false;
         settled = false;
         oddSpeed &= size > 0;
@@ -116,21 +124,31 @@ public final class TransitQueue {
     }
 
     void clear() {
-        size = 0;
+        head = size = 0;
         blocked = false;
         settled = false;
         oddSpeed = false;
         carry = 0f;
     }
 
-    private void ensureCapacity(int required) {
-        if (required <= progress.length) {
-            return;
+    // Leave room for many appends between copies, even when removing and adding in lockstep.
+    private void makeRoom() {
+        if (head < (size + 1) / 2 || size == 0) {
+            int capacity = Math.max(4, progress.length << 1);
+            progress = java.util.Arrays.copyOfRange(progress, head, head + capacity);
+            speed = java.util.Arrays.copyOfRange(speed, head, head + capacity);
+            handle = java.util.Arrays.copyOfRange(handle, head, head + capacity);
+            head = 0;
+        } else {
+            compact();
         }
-        int capacity = Integer.highestOneBit(required - 1) << 1;
-        progress = Arrays.copyOf(progress, capacity);
-        speed = Arrays.copyOf(speed, capacity);
-        handle = Arrays.copyOf(handle, capacity);
+    }
+
+    void compact() {
+        System.arraycopy(progress, head, progress, 0, size);
+        System.arraycopy(speed, head, speed, 0, size);
+        System.arraycopy(handle, head, handle, 0, size);
+        head = 0;
     }
 
     private void checkIndex(int index) {

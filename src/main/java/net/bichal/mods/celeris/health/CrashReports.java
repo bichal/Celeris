@@ -9,13 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Whose fault the last crash was: the game's reports, and those of Java itself when a driver or a native library took it down,
@@ -28,47 +25,51 @@ final class CrashReports<P extends Enum<P> & Failsafe.Part> {
     private static final int FRAMES = 8, BYTES = 256 << 10;
 
     private final String mod, name;
-    private final Pattern frame;
+    private final String root;
+    private final ReentrantLock writes = new ReentrantLock();
     private final P[] parts;
-    private final Properties known = new Properties();
+    private Properties known = new Properties();
     private Path file;
 
     CrashReports(String mod, String name, String root, P[] parts) {
         this.mod = mod;
         this.name = name;
-        this.frame = Pattern.compile(Pattern.quote(root) + "(?:[a-z]+\\.)*(\\w+)");
+        this.root = root;
         this.parts = parts;
     }
 
     /** The parts that stay off, each with the name of the report: those of before, and those of the reports since then. */
     Map<P, String> read(Path game, String version) throws IOException {
+        writes.lock();
+        try {
+            return load(game, version);
+        } finally {
+            writes.unlock();
+        }
+    }
+
+    private Map<P, String> load(Path game, String version) throws IOException {
         file = game.resolve("config").resolve(mod + "-crashes.properties");
+        known = new Properties();
+        long seen = 0;
         if (Files.exists(file)) {
             try (var in = Files.newInputStream(file)) {
                 known.load(in);
+                seen = Math.max(0, Long.parseLong(known.getProperty("seen", "0")));
+            } catch (IllegalArgumentException malformed) {
+                LoggerFactory.getLogger(name + "/Health").warn("Invalid crash history {}", file, malformed);
             }
         }
-        if (!version.equals(known.getProperty("version", version))) {
-            // Another version: what was wrong may not be any more.
-            for (P part : parts) {
-                known.remove(part.name());
-            }
+        String previous = known.getProperty("version", "");
+        boolean upgrade = !previous.isEmpty() && !version.isEmpty() && !version.equals(previous);
+        if (upgrade) {
+            known.clear();
+            seen = 0; // Even unseen reports are from the previous version.
         }
-        known.setProperty("version", version);
-        long seen = Long.parseLong(known.getProperty("seen", "0")), newest = seen;
-        List<Path> reports = new ArrayList<>(list(game.resolve("crash-reports"), "crash-*.txt"));
-        reports.addAll(list(game, "hs_err_pid*.log"));
-        for (Path report : reports) {
-            long time = Files.getLastModifiedTime(report).toMillis();
-            // The first time there is nothing to compare with: an old report may be of another version.
-            if (time > seen && seen > 0) {
-                P part = blame(read(report, BYTES));
-                if (part != null) {
-                    known.setProperty(part.name(), report.getFileName().toString());
-                }
-            }
-            newest = Math.max(newest, time);
-        }
+        long newest = scan(game.resolve("crash-reports"), "crash-*.txt", seen);
+        newest = Math.max(newest, scan(game, "hs_err_pid*.log", seen));
+        boolean changed = seen == 0 || newest > seen || (!version.isEmpty() && !version.equals(previous));
+        if (!version.isEmpty()) known.setProperty("version", version);
         known.setProperty("seen", Long.toString(Math.max(newest, 1)));
         Map<P, String> off = new LinkedHashMap<>();
         for (P part : parts) {
@@ -76,13 +77,16 @@ final class CrashReports<P extends Enum<P> & Failsafe.Part> {
                 off.put(part, known.getProperty(part.name()));
             }
         }
-        trySave();
+        if (changed) trySave();
         return off;
     }
 
     void forgive(P part) {
-        if (known.remove(part.name()) != null) {
-            trySave();
+        writes.lock();
+        try {
+            if (known.remove(part.name()) != null) trySave();
+        } finally {
+            writes.unlock();
         }
     }
 
@@ -98,18 +102,29 @@ final class CrashReports<P extends Enum<P> & Failsafe.Part> {
     private void save() throws IOException {
         var out = new ByteArrayOutputStream();
         known.store(out, "What crashed the game and stays off until it is turned on in " + name + "'s settings");
-        Files.createDirectories(file.getParent());
         AtomicFiles.write(file, out.toByteArray()); // whole or not at all, as the game may be about to crash again
     }
 
-    private static List<Path> list(Path directory, String glob) throws IOException {
-        List<Path> found = new ArrayList<>();
-        if (Files.isDirectory(directory)) {
-            try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, glob)) {
-                files.forEach(found::add);
+    private long scan(Path directory, String glob, long seen) {
+        long newest = seen;
+        if (!Files.isDirectory(directory)) return newest;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, glob)) {
+            for (Path report : files) {
+                try {
+                    long time = Files.getLastModifiedTime(report).toMillis();
+                    if (seen > 0 && time > seen && Files.isRegularFile(report)) {
+                        P part = blame(read(report, BYTES));
+                        if (part != null) known.setProperty(part.name(), report.getFileName().toString());
+                    }
+                    newest = Math.max(newest, time);
+                } catch (IOException ignored) {
+                    // One missing report must not turn the other parts back on.
+                }
             }
+        } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+            LoggerFactory.getLogger(name + "/Health").debug("Cannot list {}", directory, e);
         }
-        return found;
+        return newest;
     }
 
     private static String read(Path report, int most) throws IOException {
@@ -123,26 +138,33 @@ final class CrashReports<P extends Enum<P> & Failsafe.Part> {
         // Java's own reports list first where the native code was, then what of Java had called it.
         int from = Math.max(report.indexOf("\nJava frames:"), report.indexOf("\nDescription:"));
         int frames = 0;
-        for (String line : report.substring(Math.max(from, 0)).split("\n")) {
-            String place = line.strip();
+        for (int next = Math.max(from, 0); next < report.length(); ) {
+            int newline = report.indexOf('\n', next);
+            String place = report.substring(next, newline < 0 ? report.length() : newline).strip();
+            next = newline < 0 ? report.length() : newline + 1;
             if (place.startsWith("Caused by:")) {
                 frames = 0;
             } else if (place.startsWith("A detailed walkthrough")) {
                 return null;
             }
-            if (!place.startsWith("at ") && !place.matches("[jJvV] .*")) {
+            boolean java = place.startsWith("at ");
+            if (!java && !(place.length() > 2 && place.charAt(1) == ' ' && "jJvV".indexOf(place.charAt(0)) >= 0)) {
                 continue;
             }
             if (++frames > FRAMES) {
                 continue;
             }
-            Matcher ours = frame.matcher(place);
-            if (ours.find()) {
-                P part = Failsafe.owner(parts, ours.group(1));
-                if (part != null) {
-                    return part;
-                }
-            }
+            // HotSpot can print internal names with slashes.
+            if (!java) place = place.replace('/', '.');
+            int start = place.indexOf(root);
+            if (start < 0) continue;
+            int end = place.indexOf('(', start);
+            if (end < 0) end = place.length();
+            int method = place.indexOf("::", start);
+            if (method < 0 || method > end) method = place.lastIndexOf('.', end - 1);
+            if (method < start + root.length()) continue;
+            P part = Failsafe.owner(parts, place.substring(place.lastIndexOf('.', method - 1) + 1, method));
+            if (part != null) return part;
         }
         return null;
     }

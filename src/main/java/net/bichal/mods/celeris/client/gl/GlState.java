@@ -1,5 +1,6 @@
 package net.bichal.mods.celeris.client.gl;
 
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -11,6 +12,8 @@ import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GL33;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.nio.IntBuffer;
 
 /**
  * Everything that drawing something of one's own changes in OpenGL, as it was: the game and other mods keep their own notes of that
@@ -31,6 +34,7 @@ public final class GlState implements AutoCloseable {
             GL11.GL_PACK_SKIP_PIXELS, GL11.GL_UNPACK_ALIGNMENT, GL11.GL_UNPACK_ROW_LENGTH, GL11.GL_UNPACK_SKIP_ROWS,
             GL11.GL_UNPACK_SKIP_PIXELS};
 
+    private static final IntBuffer QUERY = BufferUtils.createIntBuffer(4);
     private static int emptyArray;
 
     private final int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -40,9 +44,10 @@ public final class GlState implements AutoCloseable {
     private final int packBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
     private final int unpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
     private final int activeUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-    private final int[] viewport = new int[4], colorMask = new int[4], polygonMode = new int[2];
+    private final int x, y, width, height, polygonMode;
+    private final boolean red, green, blue, alpha;
     private final int[] pixels = new int[PIXELS.length];
-    private final boolean[] switches = new boolean[SWITCHES.length];
+    private int enabled;
     private final int[] textures = new int[UNITS], samplers = new int[UNITS];
     private final boolean hasSamplers = GL.getCapabilities().OpenGL33 || GL.getCapabilities().GL_ARB_sampler_objects;
 
@@ -54,37 +59,47 @@ public final class GlState implements AutoCloseable {
 
     /** A draw with its own attributes supplies its own vertex array. */
     public GlState(boolean needEmptyArray) {
-        GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
-        GL11.glGetIntegerv(GL11.GL_COLOR_WRITEMASK, colorMask);
-        GL11.glGetIntegerv(GL11.GL_POLYGON_MODE, polygonMode);
+        // A driver query can block. Keep Java arrays out of critical JNI calls.
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, QUERY);
+        x = QUERY.get(0);
+        y = QUERY.get(1);
+        width = QUERY.get(2);
+        height = QUERY.get(3);
+        GL11.glGetIntegerv(GL11.GL_COLOR_WRITEMASK, QUERY);
+        red = QUERY.get(0) != 0;
+        green = QUERY.get(1) != 0;
+        blue = QUERY.get(2) != 0;
+        alpha = QUERY.get(3) != 0;
+        GL11.glGetIntegerv(GL11.GL_POLYGON_MODE, QUERY);
+        polygonMode = QUERY.get(0);
         for (int i = 0; i < SWITCHES.length; i++) {
-            switches[i] = GL11.glIsEnabled(SWITCHES[i]);
-            if (switches[i]) {
+            if (GL11.glIsEnabled(SWITCHES[i])) {
+                enabled |= 1 << i;
                 GL11.glDisable(SWITCHES[i]);
             }
         }
         for (int i = 0; i < PIXELS.length; i++) {
             pixels[i] = GL11.glGetInteger(PIXELS[i]);
+            int value = tight(PIXELS[i]);
+            if (pixels[i] != value) GL11.glPixelStorei(PIXELS[i], value);
         }
-        tightPixels();
-        for (int unit = 0; unit < UNITS; unit++) {
+        for (int unit = UNITS - 1; unit >= 0; unit--) {
             GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
             textures[unit] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             if (hasSamplers) {
                 samplers[unit] = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING);
-                GL33.glBindSampler(unit, 0);
+                if (samplers[unit] != 0) GL33.glBindSampler(unit, 0);
             }
         }
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
         if (blend) {
             GL30.glDisablei(GL11.GL_BLEND, 0);
         }
-        GL30.glColorMaski(0, true, true, true, true);
-        if (polygonMode[0] != GL11.GL_FILL) {
+        if (!(red && green && blue && alpha)) GL30.glColorMaski(0, true, true, true, true);
+        if (polygonMode != GL11.GL_FILL) {
             GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
         }
-        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
-        GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+        if (packBuffer != 0) GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
+        if (unpackBuffer != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
         if (needEmptyArray) {
             if (emptyArray == 0) {
                 emptyArray = GL30.glGenVertexArrays();
@@ -113,8 +128,12 @@ public final class GlState implements AutoCloseable {
     /** Rows of pixels one after the other, from the start. */
     public static void tightPixels() {
         for (int name : PIXELS) {
-            GL11.glPixelStorei(name, name == GL11.GL_PACK_ALIGNMENT || name == GL11.GL_UNPACK_ALIGNMENT ? 1 : 0);
+            GL11.glPixelStorei(name, tight(name));
         }
+    }
+
+    private static int tight(int name) {
+        return name == GL11.GL_PACK_ALIGNMENT || name == GL11.GL_UNPACK_ALIGNMENT ? 1 : 0;
     }
 
     @Override
@@ -123,8 +142,12 @@ public final class GlState implements AutoCloseable {
             GL20.glUseProgram(program);
         }
         GL30.glBindVertexArray(vertexArray);
-        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawTarget);
-        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readTarget);
+        if (drawTarget == readTarget) {
+            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, drawTarget);
+        } else {
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawTarget);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readTarget);
+        }
         GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, packBuffer);
         GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
         for (int unit = 0; unit < UNITS; unit++) {
@@ -135,18 +158,15 @@ public final class GlState implements AutoCloseable {
             }
         }
         GL13.glActiveTexture(activeUnit);
-        GL11.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-        if (blend) {
-            GL30.glEnablei(GL11.GL_BLEND, 0);
-        }
-        GL30.glColorMaski(0, colorMask[0] != 0, colorMask[1] != 0, colorMask[2] != 0, colorMask[3] != 0);
-        if (polygonMode[0] != GL11.GL_FILL) {
-            GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, polygonMode[0]);
-        }
+        GL11.glViewport(x, y, width, height);
+        // The caller may have enabled any of these inside the scope.
+        if (blend) GL30.glEnablei(GL11.GL_BLEND, 0);
+        else GL30.glDisablei(GL11.GL_BLEND, 0);
+        GL30.glColorMaski(0, red, green, blue, alpha);
+        GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, polygonMode);
         for (int i = 0; i < SWITCHES.length; i++) {
-            if (switches[i]) {
-                GL11.glEnable(SWITCHES[i]);
-            }
+            if ((enabled & (1 << i)) != 0) GL11.glEnable(SWITCHES[i]);
+            else GL11.glDisable(SWITCHES[i]);
         }
         for (int i = 0; i < PIXELS.length; i++) {
             GL11.glPixelStorei(PIXELS[i], pixels[i]);

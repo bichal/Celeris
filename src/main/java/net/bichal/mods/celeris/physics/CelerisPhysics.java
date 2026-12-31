@@ -94,8 +94,9 @@ public final class CelerisPhysics {
      * Java). Unknown values count as unset.
      */
     static String policy(String property, boolean nativeRequested) {
-        if (property != null && ENGINES.contains(property.toLowerCase(Locale.ROOT))) {
-            return property.toLowerCase(Locale.ROOT);
+        String engine = property == null ? "" : property.toLowerCase(Locale.ROOT);
+        if (ENGINES.contains(engine)) {
+            return engine;
         }
         return nativeRequested ? "auto" : "java";
     }

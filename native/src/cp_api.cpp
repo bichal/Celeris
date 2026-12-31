@@ -1,6 +1,7 @@
 // Exported C ABI: CPU detection, ISA dispatch, version checks. Compiled for
 // the baseline ISA only, so it is safe to call on any CPU.
 #include <atomic>
+#include <bit>
 
 #include "cp_prelude.hpp"
 
@@ -165,7 +166,7 @@ CP_EXPORT int32_t cp_step(void* bodies, int32_t capacity, const cp_terrain* terr
             || terrain->directory == nullptr || terrain->pages == nullptr || terrain->friction == nullptr
             || terrain->size_x < 0 || terrain->size_y < 0 || terrain->size_z < 0
             || capacity <= 0 || (capacity % CP_LANE_PAD) != 0
-            || begin < 0 || end > capacity || (begin % CP_LANE_PAD) != 0) {
+            || begin < 0 || end < begin || end > capacity || (begin % CP_LANE_PAD) != 0) {
         return -1;
     }
     return g_step.load(std::memory_order_relaxed)(bodies, capacity, terrain, begin, end, mode);
@@ -173,10 +174,7 @@ CP_EXPORT int32_t cp_step(void* bodies, int32_t capacity, const cp_terrain* terr
 
 CP_EXPORT int32_t cp_bucket_count(int32_t capacity) {
     if (capacity <= 0 || capacity > CP_MAX_CAPACITY) return -1;
-    int64_t want = (int64_t) capacity * 2;
-    int64_t t = 16;
-    while (t < want) t <<= 1;
-    return (int32_t) t;
+    return capacity <= 8 ? 16 : (int32_t) std::bit_ceil((uint32_t) capacity * 2u);
 }
 
 CP_EXPORT int32_t cp_broadphase(void* bodies, int32_t capacity, int32_t count, int32_t* buckets, int32_t buckets_len,

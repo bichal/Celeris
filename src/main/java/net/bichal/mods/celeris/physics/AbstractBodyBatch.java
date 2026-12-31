@@ -51,14 +51,6 @@ abstract class AbstractBodyBatch<T extends TerrainView> implements BodyBatch, Ch
     /** The engine's own terrain, checked open; throws if the batch itself is closed. */
     abstract T stepTerrainOf(TerrainView terrain);
 
-    /** Padding lanes must stay inert for the SIMD passes; call once storage exists. */
-    final void initPadding() {
-        for (int i = 0; i < capacity; i++) {
-            put(FACTOR_H, i, 1.0);
-            put(FACTOR_V, i, 1.0);
-        }
-    }
-
     @Override
     public int capacity() {
         return capacity;
@@ -90,19 +82,18 @@ abstract class AbstractBodyBatch<T extends TerrainView> implements BodyBatch, Ch
         if (size == capacity) {
             throw new IllegalStateException("batch full (" + capacity + ")");
         }
-        int slot = size++;
+        int slot = size;
         put(GRAVITY, slot, params.gravity());
         put(DRAG_AIR_H, slot, params.dragAirHorizontal());
         put(DRAG_V, slot, params.dragVertical());
         put(GROUND_SCALE, slot, params.groundScale());
         put(BELOW_OFFSET, slot, params.belowOffset());
-        put(FACTOR_H, slot, 1.0);
-        put(FACTOR_V, slot, 1.0);
         setDimensions(slot, width, height);
         setPosition(slot, x, y, z);
         setVelocity(slot, vx, vy, vz);
-        putFlags(slot, params.throttleResting() ? BodyFlags.THROTTLE_RESTING : 0);
-        setState(slot, onGround, false, phase);
+        int flags = params.throttleResting() ? BodyFlags.THROTTLE_RESTING : 0;
+        putFlags(slot, BodyFlags.withPhase(onGround ? flags | BodyFlags.ON_GROUND : flags, phase));
+        size++;
         return slot;
     }
 
@@ -115,7 +106,8 @@ abstract class AbstractBodyBatch<T extends TerrainView> implements BodyBatch, Ch
         if (slot == last) {
             return -1;
         }
-        for (int c = 0; c < F64_COLUMNS; c++) {
+        // The two factors after the body state are scratch.
+        for (int c = 0; c < FACTOR_H; c++) {
             put(c, slot, get(c, last));
         }
         putFlags(slot, getFlags(last));
@@ -199,13 +191,21 @@ abstract class AbstractBodyBatch<T extends TerrainView> implements BodyBatch, Ch
     @Override
     public int step(TerrainView terrain, int rules) {
         stepTerrain = stepTerrainOf(terrain);
-        stepMode = mode.nativeMode() | rules;
-        ChunkWorkers workers = size >= PARALLEL_THRESHOLD ? CelerisPhysics.workers() : null;
-        stepUnit = unit(size, workers == null ? 0 : workers.threadCount());
+        try {
+            stepMode = mode.nativeMode() | rules;
+            deferredCount = size == 0 ? 0 : size < PARALLEL_THRESHOLD ? stepChunk(0, size) : stepParallel();
+            return deferredCount;
+        } finally {
+            stepTerrain = null;
+        }
+    }
+
+    private int stepParallel() {
+        ChunkWorkers workers = CelerisPhysics.workers();
+        stepUnit = unit(size, workers.threadCount());
         int chunks = (size + stepUnit - 1) / stepUnit;
-        // The pool is shared: if another batch is stepping on it (another thread),
-        // this one runs its chunks itself, with the same results.
-        if (workers == null || !workers.tryRun(this, chunks)) {
+        // A nested run or a busy pool leaves the work to the caller.
+        if (!workers.tryRun(this, chunks)) {
             for (int c = 0; c < chunks; c++) {
                 run(c);
             }
@@ -216,13 +216,11 @@ abstract class AbstractBodyBatch<T extends TerrainView> implements BodyBatch, Ch
         for (int c = 0; c < chunks; c++) {
             int d = chunkDeferred[c * RESULT_STRIDE];
             int from = c * stepUnit;
-            if (from != total) {
+            if (d != 0 && from != total) {
                 moveDeferred(from, total, d);
             }
             total += d;
         }
-        deferredCount = total;
-        stepTerrain = null;
         return total;
     }
 

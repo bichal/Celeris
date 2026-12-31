@@ -253,9 +253,11 @@ class DiscreteGraphReferenceTest {
                 }
                 assertTrue(pipeline.isIdle(), "it never settles, seed " + seed);
                 Map<NodeId, Integer> expected = levels(masks, sources);
+                String at = "seed " + seed + ", step " + step;
+                String event = "heard, " + at;
                 for (NodeId node : masks.keySet()) {
-                    assertEquals(expected.get(node), graph.signalLevelAt(node), "seed " + seed + ", step " + step);
-                    assertEquals(expected.get(node), heard.getOrDefault(node, 0), "heard, seed " + seed + ", step " + step);
+                    assertEquals(expected.get(node), graph.signalLevelAt(node), at);
+                    assertEquals(expected.get(node), heard.getOrDefault(node, 0), event);
                 }
             }
         }
@@ -265,14 +267,21 @@ class DiscreteGraphReferenceTest {
         Map<NodeId, Integer> levels = new HashMap<>();
         masks.keySet().forEach(id -> levels.put(id, sources.getOrDefault(id, 0)));
         for (int round = 0; round < 15; round++) {
-            masks.forEach((id, bits) -> {
+            boolean changed = false;
+            for (var entry : masks.entrySet()) {
+                NodeId id = entry.getKey();
+                int offer = levels.get(id) - 1;
+                if (offer <= 0) continue;
                 for (int d = 0; d < 6; d++) {
+                    if ((entry.getValue() >> d & 1) == 0) continue;
                     NodeId next = id.step(d);
-                    if ((bits >> d & 1) != 0 && masks.containsKey(next) && (masks.get(next) >> (d ^ 1) & 1) != 0 && !sources.containsKey(next)) {
-                        levels.merge(next, Math.max(0, levels.get(id) - 1), Math::max);
+                    if ((masks.getOrDefault(next, 0) >> (d ^ 1) & 1) != 0 && !sources.containsKey(next) && levels.get(next) < offer) {
+                        levels.put(next, offer);
+                        changed = true;
                     }
                 }
-            });
+            }
+            if (!changed) break;
         }
         return levels;
     }

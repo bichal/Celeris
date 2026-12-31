@@ -49,8 +49,11 @@ public final class BufferCodec {
                 try {
                     long offset = 0;
                     for (ByteBuffer part : parts) {
-                        store(backend, src, offset, part.duplicate());
+                        store(backend, src, offset, part);
                         offset += part.remaining();
+                    }
+                    if (offset != length) {
+                        return null;
                     }
                     long written = codec.compress(backend, dst, bound, src, 0, length, level);
                     if (written <= 0 || written >= length) {
@@ -79,7 +82,7 @@ public final class BufferCodec {
             try {
                 long dst = backend.allocate(rawLength, 64);
                 try {
-                    store(backend, src, 0, stored.duplicate());
+                    store(backend, src, 0, stored);
                     long written = codec.decompress(backend, dst, rawLength, src, 0, storedLength);
                     return written == rawLength ? load(backend, dst, rawLength) : null;
                 } finally {
@@ -97,15 +100,19 @@ public final class BufferCodec {
     /** Copies {@code from}'s remaining bytes into the allocation at {@code at}. */
     private static void store(MemoryBackend backend, long handle, long at, ByteBuffer from) {
         int length = from.remaining();
-        ByteBuffer view = backend.byteBuffer(handle, at, length);
-        if (view != null) {
-            view.put(from);
+        if (from.hasArray()) {
+            backend.copyFromHeap(handle, at, from.array(), from.arrayOffset() + from.position(), length);
             return;
         }
-        byte[] chunk = new byte[Math.min(length, COPY_CHUNK)];
+        ByteBuffer view = backend.copyView(handle, at, length);
+        if (view != null) {
+            view.put(0, from, from.position(), length);
+            return;
+        }
+        byte[] chunk = HeapDeflate.state().in(Math.min(length, COPY_CHUNK));
         for (int offset = 0; offset < length; ) {
             int n = Math.min(chunk.length, length - offset);
-            from.get(chunk, 0, n);
+            from.get(from.position() + offset, chunk, 0, n);
             backend.copyFromHeap(handle, at + offset, chunk, 0, n);
             offset += n;
         }
@@ -114,12 +121,12 @@ public final class BufferCodec {
     /** A direct little-endian buffer holding the first {@code length} bytes of the allocation. */
     private static ByteBuffer load(MemoryBackend backend, long handle, int length) {
         ByteBuffer out = ByteBuffer.allocateDirect(length).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer view = backend.byteBuffer(handle, 0, length);
+        ByteBuffer view = backend.copyView(handle, 0, length);
         if (view != null) {
             out.put(view).flip();
             return out;
         }
-        byte[] chunk = new byte[Math.min(length, COPY_CHUNK)];
+        byte[] chunk = HeapDeflate.state().in(Math.min(length, COPY_CHUNK));
         for (int offset = 0; offset < length; ) {
             int n = Math.min(chunk.length, length - offset);
             backend.copyToHeap(handle, offset, chunk, 0, n);

@@ -26,11 +26,15 @@ final class SegmentBodyBatch extends AbstractBodyBatch<SegmentTerrain> {
     SegmentBodyBatch(PhysicsKernel kernel, int requestedCapacity, PhysicsMode mode, int pairCapacity) {
         super(requestedCapacity, mode, pairCapacity);
         this.kernel = kernel;
-        MemorySegment block = arena.allocate(blockBytes(capacity, this.pairCapacity), ALIGNMENT);
-        this.slab = block.asSlice(0, slabBytes(capacity));
-        this.buckets = block.asSlice(bucketsOffset(capacity), (bucketCount(capacity) + 1L) * Integer.BYTES);
-        this.pairs = block.asSlice(pairsOffset(capacity));
-        initPadding();
+        try {
+            MemorySegment block = arena.allocate(blockBytes(capacity, this.pairCapacity), ALIGNMENT);
+            this.slab = block.asSlice(0, slabBytes(capacity));
+            this.buckets = block.asSlice(bucketsOffset(capacity), (bucketCount(capacity) + 1L) * Integer.BYTES);
+            this.pairs = block.asSlice(pairsOffset(capacity));
+        } catch (Throwable t) {
+            arena.close();
+            throw t;
+        }
     }
 
     private void checkCapacity(int slot) {
@@ -74,14 +78,17 @@ final class SegmentBodyBatch extends AbstractBodyBatch<SegmentTerrain> {
     @Override
     void moveDeferred(int from, int to, int count) {
         long list = u32Offset(DEFERRED_LIST, capacity);
-        for (int k = 0; k < count; k++) {
-            slab.set(U32, list + ((long) (to + k) << 2), slab.get(U32, list + ((long) (from + k) << 2)));
-        }
+        MemorySegment.copy(slab, list + 4L * from, slab, list + 4L * to, 4L * count);
     }
 
     @Override
     SegmentTerrain stepTerrainOf(TerrainView terrain) {
-        return (SegmentTerrain) terrain;
+        if (!arena.scope().isAlive()) {
+            throw new IllegalStateException("batch closed");
+        }
+        SegmentTerrain t = (SegmentTerrain) terrain;
+        t.checkOpen();
+        return t;
     }
 
     @Override
@@ -97,7 +104,8 @@ final class SegmentBodyBatch extends AbstractBodyBatch<SegmentTerrain> {
 
     @Override
     public int broadphase(double margin, boolean stopAtCapacity) {
-        return kernel.broadphase(slab, capacity, size, buckets, margin, pairs, pairCapacity, stopAtCapacity);
+        return size < 2 && arena.scope().isAlive() ? 0
+                : kernel.broadphase(slab, capacity, size, buckets, margin, pairs, pairCapacity, stopAtCapacity);
     }
 
     @Override

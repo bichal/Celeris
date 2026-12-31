@@ -54,6 +54,7 @@ public final class TransitSolver implements PipelineSolver {
     private final JunctionRouter router;
     private final TransitEndpoints endpoints;
     private final TransitMigrator migrator;
+    private static final ProgressAdvance DEFAULT_ADVANCE = VectorOperations::addInPlace;
     private final ProgressAdvance advance;
     private final IdleTickFilter idle = new IdleTickFilter();
 
@@ -67,12 +68,10 @@ public final class TransitSolver implements PipelineSolver {
     private long orderedVersion = Long.MIN_VALUE;
 
     // Queues whose head reached the exit this tick, in the order they are routed.
-    @SuppressWarnings("unchecked")
-    private GraphSegment<TransitPayload>[] arrivalSegment = new GraphSegment[32];
+    private int[] arrivals = new int[32];
     private TransitQueue[] arrivalQueue = new TransitQueue[32];
-    private boolean[] arrivalForward = new boolean[32];
-    private long[] arrivalExit = new long[32];
-    private long[] arrivalPrev = new long[32];
+    // Two entries per ordered segment, forward first. Filled only for exits we reach.
+    private short[] exits = new short[0];
     private int arrivalCount;
 
     /** Below this many items a plain loop beats a vector call. */
@@ -97,7 +96,7 @@ public final class TransitSolver implements PipelineSolver {
      * the network can change while items are in flight.
      */
     public TransitSolver(TransitConfig config, JunctionRouter router, TransitEndpoints endpoints) {
-        this(config, router, endpoints, null, VectorOperations::addInPlace);
+        this(config, router, endpoints, null, DEFAULT_ADVANCE);
     }
 
     /**
@@ -106,7 +105,7 @@ public final class TransitSolver implements PipelineSolver {
      */
     public TransitSolver(TransitConfig config, JunctionRouter router, TransitEndpoints endpoints,
                          TransitMigrator migrator) {
-        this(config, router, endpoints, migrator, VectorOperations::addInPlace);
+        this(config, router, endpoints, migrator, DEFAULT_ADVANCE);
     }
 
     public TransitSolver(TransitConfig config, JunctionRouter router, TransitEndpoints endpoints,
@@ -237,10 +236,10 @@ public final class TransitSolver implements PipelineSolver {
                 GraphSegment<TransitPayload> segment = ordered[i];
                 TransitPayload payload = segment.payload();
                 if (payload.forward().size > 0) {
-                    step(payload.forward(), segment, true);
+                    step(payload.forward(), segment.length(), 2 * i);
                 }
                 if (payload.backward().size > 0) {
-                    step(payload.backward(), segment, false);
+                    step(payload.backward(), segment.length(), 2 * i + 1);
                 }
             }
         }
@@ -260,11 +259,11 @@ public final class TransitSolver implements PipelineSolver {
         for (int i = 0; i < segments; i++) {
             if (reached[2 * i]) {
                 reached[2 * i] = false;
-                addArrival(ordered[i].payload().forward(), ordered[i], true);
+                addArrival(ordered[i].payload().forward(), 2 * i);
             }
             if (reached[2 * i + 1]) {
                 reached[2 * i + 1] = false;
-                addArrival(ordered[i].payload().backward(), ordered[i], false);
+                addArrival(ordered[i].payload().backward(), 2 * i + 1);
             }
         }
         return true;
@@ -312,6 +311,7 @@ public final class TransitSolver implements PipelineSolver {
         }
         router.networkChanged(node -> graph.segmentAt(new NodeId(node)) != null);
         orderedCount = graph.segmentCount();
+        exits = new short[2 * orderedCount];
         ordered = newSegmentArray(orderedCount);
         for (int i = 0; i < orderedCount; i++) {
             ordered[i] = graph.segmentByIndex(i);
@@ -320,9 +320,9 @@ public final class TransitSolver implements PipelineSolver {
     }
 
     /** Advances one queue by a tick and settles it; queues whose head reached the exit are noted for routing. */
-    private void step(TransitQueue queue, GraphSegment<TransitPayload> segment, boolean forward) {
-        if (advanceQueue(queue, segment.length())) {
-            addArrival(queue, segment, forward);
+    private void step(TransitQueue queue, float length, int exit) {
+        if (advanceQueue(queue, length)) {
+            addArrival(queue, exit);
         }
     }
 
@@ -334,28 +334,41 @@ public final class TransitSolver implements PipelineSolver {
     private boolean advanceQueue(TransitQueue queue, float length) {
         int size = queue.size;
         float[] progress = queue.progress;
+        int first = queue.head;
         if (queue.settled && skipSettled) {
             // Nothing can move, so the pass below would only recompute the overshoot the head would have.
-            float head = progress[0] + queue.speed[0];
+            float head = progress[first] + queue.speed[first];
             queue.carry = head > length ? head - length : 0f;
             return true;
         }
-        if (size >= VECTOR_MIN_ITEMS) {
+        if (size == 1) {
+            float p = progress[first] + queue.speed[first];
+            progress[first] = p > length ? length : p;
+            queue.carry = p > length ? p - length : 0f;
+            queue.settled = !(p < length) && !queue.oddSpeed;
+            return !(p < length);
+        }
+        if (size >= VECTOR_MIN_ITEMS && (first == 0 || advance != DEFAULT_ADVANCE)) {
+            // Injected advance functions expect the live range to start at zero.
+            if (first != 0) {
+                queue.compact();
+                first = 0;
+            }
             advance.add(progress, queue.speed, size);
         } else {
             float[] speed = queue.speed;
-            for (int i = 0; i < size; i++) {
+            for (int i = first, end = first + size; i < end; i++) {
                 progress[i] = progress[i] + speed[i];
             }
         }
 
         float spacing = config.minSpacing();
         float limit = length;
-        if (progress[0] < length) {
+        if (progress[first] < length) {
             // The head is still on its way, so the queue cannot be settled: the plain pass.
             queue.carry = 0f;
             queue.settled = false;
-            for (int i = 0; i < size; i++) {
+            for (int i = first, end = first + size; i < end; i++) {
                 float p = progress[i];
                 if (p > limit) {
                     p = limit;
@@ -368,9 +381,9 @@ public final class TransitSolver implements PipelineSolver {
             }
             return false;
         }
-        queue.carry = progress[0] > length ? progress[0] - length : 0f;
+        queue.carry = progress[first] > length ? progress[first] - length : 0f;
         boolean pressed = true;
-        for (int i = 0; i < size; i++) {
+        for (int i = first, end = first + size; i < end; i++) {
             float p = progress[i];
             if (p > limit) {
                 p = limit;
@@ -387,32 +400,24 @@ public final class TransitSolver implements PipelineSolver {
         return true;
     }
 
-    private void addArrival(TransitQueue queue, GraphSegment<TransitPayload> segment, boolean forward) {
-        if (arrivalCount == arrivalQueue.length) {
-            int grown = arrivalCount << 1;
-            arrivalSegment = Arrays.copyOf(arrivalSegment, grown);
-            arrivalQueue = Arrays.copyOf(arrivalQueue, grown);
-            arrivalForward = Arrays.copyOf(arrivalForward, grown);
-            arrivalExit = Arrays.copyOf(arrivalExit, grown);
-            arrivalPrev = Arrays.copyOf(arrivalPrev, grown);
+    private void addArrival(TransitQueue queue, int exit) {
+        if (arrivalCount == arrivals.length) {
+            arrivals = Arrays.copyOf(arrivals, arrivalCount << 1);
+            arrivalQueue = Arrays.copyOf(arrivalQueue, arrivalCount << 1);
         }
-        int count = segment.positionCount();
         arrivalQueue[arrivalCount] = queue;
-        arrivalSegment[arrivalCount] = segment;
-        arrivalForward[arrivalCount] = forward;
-        arrivalExit[arrivalCount] = forward ? segment.nodeB().raw() : segment.nodeA().raw();
-        arrivalPrev[arrivalCount] = segment.rawPositionAt(forward ? count - 2 : 1);
-        arrivalCount++;
+        arrivals[arrivalCount++] = exit;
     }
 
     private void routeArrivals() {
         for (int a = 0; a < arrivalCount; a++) {
+            int exit = arrivals[a];
             TransitQueue queue = arrivalQueue[a];
-            GraphSegment<TransitPayload> segment = arrivalSegment[a];
-            boolean forward = arrivalForward[a];
+            GraphSegment<TransitPayload> segment = ordered[exit >>> 1];
+            boolean forward = (exit & 1) == 0;
             float length = segment.length();
-            while (queue.size > 0 && queue.progress[0] >= length) {
-                if (!routeHead(queue, segment, forward, arrivalExit[a], arrivalPrev[a])) {
+            while (queue.size > 0 && queue.progress[queue.head] >= length) {
+                if (!routeHead(queue, segment, forward, exit)) {
                     if (!queue.blocked) {
                         queue.blocked = true;
                         if (events != null) {
@@ -423,23 +428,30 @@ public final class TransitSolver implements PipelineSolver {
                 }
             }
             arrivalQueue[a] = null;
-            arrivalSegment[a] = null;
         }
     }
 
-    private boolean routeHead(TransitQueue queue, GraphSegment<TransitPayload> segment, boolean forward,
-                              long exitRaw, long prevRaw) {
-        int fromDir = NodeId.directionTo(exitRaw, prevRaw);
-        branchMask = 0;
-        graph.forEachBranchAt(new NodeId(exitRaw), maskCollector);
-        int branches = branchMask;
+    private boolean routeHead(TransitQueue queue, GraphSegment<TransitPayload> segment, boolean forward, int exit) {
+        NodeId node = forward ? segment.nodeB() : segment.nodeA();
+        long exitRaw = node.raw();
+        int info = graph.structureVersion() == orderedVersion ? exits[exit] : 0;
+        if (info == 0) {
+            int prev = forward ? segment.positionCount() - 2 : 1;
+            int incoming = NodeId.directionTo(exitRaw, segment.rawPositionAt(prev));
+            branchMask = 0;
+            graph.forEachBranchAt(node, maskCollector);
+            info = ((incoming + 1) << 6) | branchMask;
+            exits[exit] = (short) info;
+        }
+        int fromDir = (info >>> 6) - 1;
+        int branches = info & 63;
         int candidates = (branches | endpoints.terminalMask(exitRaw)) & ~(1 << fromDir);
         if (candidates == 0) {
             return false;
         }
 
-        int handle = queue.handle[0];
-        float speed = queue.speed[0];
+        int handle = queue.handle[queue.head];
+        float speed = queue.speed[queue.head];
         float carry = queue.carry;
         for (int mask = candidates; mask != 0; ) {
             int dir = router.route(exitRaw, fromDir, handle, mask);
@@ -449,7 +461,7 @@ public final class TransitSolver implements PipelineSolver {
             boolean moved;
             int reason;
             if ((branches & (1 << dir)) != 0) {
-                GraphSegment<TransitPayload> next = graph.branchAt(new NodeId(exitRaw), dir);
+                GraphSegment<TransitPayload> next = graph.branchAt(node, dir);
                 moved = enter(next, isForwardFrom(next, exitRaw, dir), handle, speed, carry);
                 reason = TransitEvents.LEFT_TRANSFERRED;
             } else {
@@ -484,7 +496,7 @@ public final class TransitSolver implements PipelineSolver {
         if (queue.size >= (int) (length / spacing) + 1) {
             return false;
         }
-        float limit = queue.size == 0 ? length : queue.progress[queue.size - 1] - spacing;
+        float limit = queue.size == 0 ? length : queue.progress[queue.head + queue.size - 1] - spacing;
         if (limit < 0f) {
             return false;
         }

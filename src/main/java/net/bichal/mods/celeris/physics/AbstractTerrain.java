@@ -1,7 +1,5 @@
 package net.bichal.mods.celeris.physics;
 
-import java.util.Arrays;
-
 /**
  * The terrain model the three engines share: a window of {@code sizeX * sizeY * sizeZ} sections,
  * an int directory from section to page (-1 when unloaded), a growable pool of 4 KiB pages with a
@@ -22,7 +20,7 @@ abstract class AbstractTerrain implements TerrainView {
     int originX;
     int originY;
     int originZ;
-    private int pageCapacity;
+    private int nextPage;
     private int[] freePages = new int[0];
     private int freeCount;
     private int frictionClasses = 1;
@@ -117,9 +115,7 @@ abstract class AbstractTerrain implements TerrainView {
         originZ = sectionZ;
         clearDirectory();
         freeCount = 0;
-        for (int p = pageCapacity - 1; p >= 0; p--) {
-            freePages[freeCount++] = p;
-        }
+        nextPage = 0;
         originChanged();
     }
 
@@ -226,10 +222,10 @@ abstract class AbstractTerrain implements TerrainView {
         if (page >= 0) {
             return page;
         }
-        if (freeCount == 0) {
-            growPages((int) Math.min(sections, pageCapacity * 2L)); // each section has one at most
+        if (freeCount == 0 && nextPage == freePages.length) {
+            growPages(Math.min(sections, nextPage * 2));
         }
-        page = freePages[--freeCount];
+        page = freeCount == 0 ? nextPage++ : freePages[--freeCount];
         if (fillComplex) {
             fillPage(page, (byte) CellClass.COMPLEX);
         }
@@ -238,12 +234,9 @@ abstract class AbstractTerrain implements TerrainView {
     }
 
     private void growPages(int newCapacity) {
-        resizePages(pageCapacity, newCapacity);
-        int[] free = Arrays.copyOf(freePages, newCapacity);
-        for (int p = newCapacity - 1; p >= pageCapacity; p--) {
-            free[freeCount++] = p;
-        }
+        // Growth only happens with an empty free list. Allocate it before committing native memory.
+        int[] free = new int[newCapacity];
+        resizePages(freePages.length, newCapacity);
         freePages = free;
-        pageCapacity = newCapacity;
     }
 }

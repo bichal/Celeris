@@ -21,6 +21,7 @@
 #  define CELERIS_JNICALL
 #endif
 
+#define AS_PTR(type, v) ((type) (intptr_t) (v))
 #define CELERIS_JNI(name) Java_net_bichal_mods_celeris_core_memory_ZstdJniBinding_##name
 
 #ifdef __cplusplus

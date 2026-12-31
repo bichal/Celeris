@@ -65,11 +65,7 @@ public final class TransitDeltaRecorder implements TransitEvents {
     /** Hands everything recorded so far to the sink as one or more messages, then starts a new message at {@code nextBaseTick}. */
     public void drain(long nextBaseTick) {
         flushEnter();
-        if (writer.opCount() > 0) {
-            sink.accept(writer.toBytes());
-        }
-        baseTick = nextBaseTick;
-        writer.reset(nextBaseTick);
+        rebase(nextBaseTick);
     }
 
     @Override
@@ -135,8 +131,7 @@ public final class TransitDeltaRecorder implements TransitEvents {
     /** Starts a new message when this one is full or the next operation is too far in time to be relative to it. */
     private void ensureRoom() {
         if (writer.isFull()) {
-            sink.accept(writer.toBytes());
-            writer.reset(baseTick);
+            rebase(baseTick);
         }
     }
 }

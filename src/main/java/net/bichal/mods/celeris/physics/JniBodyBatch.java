@@ -33,7 +33,6 @@ final class JniBodyBatch extends AbstractBodyBatch<JniTerrain> {
         this.buckets = base + bucketsOffset(capacity);
         this.pairs = base + pairsOffset(capacity);
         this.bucketInts = bucketCount(capacity) + 1;
-        initPadding();
     }
 
     private void checkLimit(int slot) {
@@ -113,7 +112,7 @@ final class JniBodyBatch extends AbstractBodyBatch<JniTerrain> {
     @Override
     public int broadphase(double margin, boolean stopAtCapacity) {
         checkOpen();
-        return JniPhysicsKernel.broadphase(base, capacity, size, buckets, bucketInts, margin,
+        return size < 2 ? 0 : JniPhysicsKernel.broadphase(base, capacity, size, buckets, bucketInts, margin,
                 pairs, pairCapacity, stopAtCapacity);
     }
 

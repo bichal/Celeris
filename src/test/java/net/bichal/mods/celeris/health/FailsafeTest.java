@@ -127,4 +127,48 @@ class FailsafeTest {
         assertEquals(Part.SOUNDS, safe.blame(REPORT));
         assertNull(safe.blame("\nDescription: x\n\nx\n" + "\tat other.Thing.run(Thing.java:1)\n".repeat(12) + "\tat my.mod.Lights.run(Lights.java:1)\n"));
     }
+
+    @Test
+    void aFailureDuringCleanupWins() {
+        safe.report(Part.LIGHTS, "first", null);
+        assertFalse(safe.retry(Part.LIGHTS, () -> {
+            assertFalse(safe.guard(Part.LIGHTS, () -> { }));
+            safe.report(Part.LIGHTS, "again", null);
+        }));
+        assertEquals("again", safe.failures().get(0).why());
+        assertFalse(safe.ok(Part.LIGHTS));
+    }
+
+    @Test
+    void aCycleOfCausesEndsAndGuardsAreNotBlamed() {
+        RuntimeException a = in("my.mod.health.Sounds"), b = in("other.X");
+        a.initCause(b);
+        b.initCause(a);
+        safe.fail(Part.LIGHTS, "cycle", a);
+        assertTrue(safe.failed(Part.LIGHTS));
+        assertFalse(safe.failed(Part.SOUNDS));
+    }
+
+    @Test
+    void aNewCauseGetsEightFramesAndVmNamesCanUseSlashes() {
+        assertEquals(Part.LIGHTS, safe.blame("at other.X.x()\n".repeat(9)
+                + "Caused by: X\nat my.mod.v2.render.Lights$A.tick(X.java:1)"));
+        assertEquals(Part.SOUNDS, safe.blame("\nJava frames:\nJ 42 my/mod/audio/Sounds.play()V"));
+        assertEquals(Part.SOUNDS, safe.blame("\nJava frames:\nj  my.mod.audio.Sounds::play()V"));
+    }
+
+    @Test
+    void unchangedHistoryIsNotRewrittenAndUpgradesSkipOldCrashes(@TempDir Path game) throws IOException {
+        crashes().read(game, "1");
+        Path history = game.resolve("config/mymod-crashes.properties");
+        FileTime stamp = Files.getLastModifiedTime(Files.setLastModifiedTime(history, FileTime.fromMillis(1234000)));
+        crashes().read(game, "1");
+        assertEquals(stamp, Files.getLastModifiedTime(history));
+        Path reports = Files.createDirectories(game.resolve("crash-reports"));
+        Files.writeString(reports.resolve("crash-old.txt"), REPORT);
+        assertEquals(Map.of(), crashes().read(game, "2"));
+        assertEquals(Map.of(), crashes().read(game, "2"));
+        Files.writeString(history, "version=2\nseen=broken\nLIGHTS=old.txt\n");
+        assertEquals(Map.of(Part.LIGHTS, "old.txt"), crashes().read(game, "2"));
+    }
 }

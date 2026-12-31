@@ -5,6 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
@@ -236,6 +237,11 @@ public final class FfmMemoryBackend implements MemoryBackend {
     // JDK APIs that read their address (Deflater/Inflater throw "ByteBuffer
     // derived from closeable shared sessions not supported"), so callers take
     // their copy path instead.
+
+    @Override
+    public ByteBuffer copyView(long handle, long offset, int length) {
+        return segmentOf(handle).asSlice(offset, length).asByteBuffer();
+    }
 
     @Override
     public byte getByte(long handle, long offset) {

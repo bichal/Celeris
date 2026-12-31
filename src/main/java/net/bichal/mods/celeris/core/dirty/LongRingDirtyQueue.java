@@ -2,10 +2,10 @@ package net.bichal.mods.celeris.core.dirty;
 
 import net.bichal.mods.celeris.core.concurrency.MpscRingBuffer;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -47,7 +47,7 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
     private final MpscRingBuffer ring;
     private final ReentrantLock growthLock = new ReentrantLock();
     /** Chunks are installed once, under the lock, and shared by every later copy of this array. */
-    private volatile AtomicIntegerArray[] chunks = new AtomicIntegerArray[1];
+    private volatile int[][] chunks = new int[1][];
     private final ConcurrentLinkedQueue<Integer> overflow = new ConcurrentLinkedQueue<>();
     private final AtomicInteger overflowSize = new AtomicInteger();
 
@@ -59,41 +59,16 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
         this.ring = new MpscRingBuffer(ringCapacityPow2, Long.BYTES);
     }
 
-    // Presence-bit CAS loops. Written out instead of getAndUpdate(lambda):
-    // the lambda captures `bit` and allocates on every call, which sits
-    // directly on the markDirty/poll hot path. Static + non-capturing.
-    private static boolean setBit(AtomicIntegerArray words, int wordIndex, int bit) {
-        for (;;) {
-            int w = words.get(wordIndex);
-            if ((w & bit) != 0) {
-                // What the caller has just changed may still be on its way to memory, and the bit cleared meanwhile by a poll()
-                // that then reads the old value: only a bit that is still set after the change is out says that it will be seen.
-                VarHandle.fullFence();
-                if ((words.get(wordIndex) & bit) != 0) {
-                    return false;
-                }
-                continue;
-            }
-            if (words.compareAndSet(wordIndex, w, w | bit)) {
-                return true;
-            }
-        }
-    }
+    private static final VarHandle WORD = MethodHandles.arrayElementVarHandle(int[].class);
 
-    private static void clearBit(AtomicIntegerArray words, int wordIndex, int bit) {
-        for (;;) {
-            int w = words.get(wordIndex);
-            if ((w & bit) == 0 || words.compareAndSet(wordIndex, w, w & ~bit)) {
-                return;
-            }
-        }
-    }
-
-    private AtomicIntegerArray chunk(int denseIndex) {
+    private int[] chunk(int denseIndex) {
         int c = denseIndex / CHUNK_BITS;
-        AtomicIntegerArray[] table = chunks;
+        int[][] table = chunks;
+        if (table == null) {
+            throw new IllegalStateException("Dirty queue is closed");
+        }
         if (c < table.length) {
-            AtomicIntegerArray found = table[c];
+            int[] found = table[c];
             if (found != null) {
                 return found;
             }
@@ -101,18 +76,18 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
         return installChunk(c);
     }
 
-    private AtomicIntegerArray installChunk(int c) {
+    private int[] installChunk(int c) {
         growthLock.lock();
         try {
-            AtomicIntegerArray[] table = chunks;
+            int[][] table = chunks;
             if (c >= table.length) {
                 table = java.util.Arrays.copyOf(table, Math.max(c + 1, table.length * 2));
-                chunks = table;
             }
-            AtomicIntegerArray found = table[c];
+            int[] found = table[c];
             if (found == null) {
-                found = new AtomicIntegerArray(CHUNK_WORDS);
+                found = new int[CHUNK_WORDS];
                 table[c] = found;
+                chunks = table;
             }
             return found;
         } finally {
@@ -125,11 +100,12 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
         if (denseIndex < 0) {
             throw new IllegalArgumentException("denseIndex < 0: " + denseIndex);
         }
-        AtomicIntegerArray words = chunk(denseIndex);
+        int[] words = chunk(denseIndex);
         int wordIndex = (denseIndex % CHUNK_BITS) >>> 5;
         int bit = 1 << (denseIndex & (WORD_BITS - 1));
 
-        if (!setBit(words, wordIndex, bit)) {
+        // Even a duplicate must publish the producer's writes to the poll that clears this bit.
+        if (((int) WORD.getAndBitwiseOr(words, wordIndex, bit) & bit) != 0) {
             return; // already pending
         }
 
@@ -155,7 +131,7 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
             overflowSize.decrementAndGet();
             denseIndex = spilled;
         }
-        clearBit(chunk(denseIndex), (denseIndex % CHUNK_BITS) >>> 5, 1 << (denseIndex & (WORD_BITS - 1)));
+        WORD.getAndBitwiseAnd(chunk(denseIndex), (denseIndex % CHUNK_BITS) >>> 5, ~(1 << denseIndex));
         return denseIndex;
     }
 
@@ -174,5 +150,8 @@ public final class LongRingDirtyQueue implements DirtyQueue, AutoCloseable {
     @Override
     public void close() {
         ring.close();
+        chunks = null;
+        overflow.clear();
+        overflowSize.set(0);
     }
 }

@@ -12,18 +12,17 @@ import static net.bichal.mods.celeris.physics.BodyLayout.*;
  */
 final class HeapBodyBatch extends AbstractBodyBatch<HeapTerrain> {
 
-    /** One array per f64 column, indexed by {@link BodyLayout}'s column ids; the names below alias them. */
-    private final double[][] columns = new double[F64_COLUMNS][];
-    final double[] px, py, pz, vx, vy, vz, halfWidth, height, gravity, dragAirH, dragV, groundScale, belowOffset,
-            factorH, factorV;
-    final int[] flags, deferredList, cellHash, sorted, buckets;
+    /** The drag factors are native scratch. Only the columns before them persist between ticks. */
+    private final double[][] columns = new double[FACTOR_H][];
+    final double[] px, py, pz, vx, vy, vz, halfWidth, height, gravity, dragAirH, dragV, groundScale, belowOffset;
+    final int[] flags, deferredList, next, seen, buckets;
     private final int[] pairs;
     private boolean closed;
 
     HeapBodyBatch(int requestedCapacity, PhysicsMode mode, int pairCapacity) {
         super(requestedCapacity, mode, pairCapacity);
         int c = capacity;
-        for (int i = 0; i < F64_COLUMNS; i++) {
+        for (int i = 0; i < columns.length; i++) {
             columns[i] = new double[c];
         }
         px = columns[POS_X];
@@ -39,15 +38,12 @@ final class HeapBodyBatch extends AbstractBodyBatch<HeapTerrain> {
         dragV = columns[DRAG_V];
         groundScale = columns[GROUND_SCALE];
         belowOffset = columns[BELOW_OFFSET];
-        factorH = columns[FACTOR_H];
-        factorV = columns[FACTOR_V];
         flags = new int[c];
         deferredList = new int[c];
-        cellHash = new int[c];
-        sorted = new int[c];
+        next = new int[c];
+        seen = new int[c];
         buckets = new int[BodyLayout.bucketCount(c) + 1];
-        this.pairs = new int[2 * this.pairCapacity];
-        initPadding();
+        this.pairs = new int[Math.multiplyExact(2, this.pairCapacity)];
     }
 
     @Override

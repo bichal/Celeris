@@ -156,4 +156,23 @@ class ChunkWorkersTest {
             assertEquals(1, hits.get(2));
         }
     }
+
+    @Test
+    void drainingPublishesPlainWritesEvenOnFailure() {
+        try (ChunkWorkers workers = new ChunkWorkers(1)) {
+            int[] values = new int[129];
+            for (int i = 1; i <= 100; i++) {
+                int round = i;
+                assertThrows(IllegalStateException.class, () -> workers.run(c -> {
+                    values[c] = round;
+                    if (c == 64) {
+                        throw new IllegalArgumentException();
+                    }
+                }, values.length));
+                for (int value : values) {
+                    assertEquals(round, value);
+                }
+            }
+        }
+    }
 }

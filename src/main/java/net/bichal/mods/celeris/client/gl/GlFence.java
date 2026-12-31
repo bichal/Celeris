@@ -15,12 +15,14 @@ public final class GlFence {
     }
 
     private long sync = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    private int flush = GL32.GL_SYNC_FLUSH_COMMANDS_BIT;
     private State last = sync == 0L ? State.FAILED : State.BUSY;
 
     /** @param nanos how long to wait at most */
     public State state(long nanos) {
         if (last == State.BUSY) {
-            int state = GL32.glClientWaitSync(sync, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, nanos);
+            int state = GL32.glClientWaitSync(sync, flush, Math.max(0, nanos));
+            flush = 0; // Later commands cannot help this fence signal.
             if (state != GL32.GL_TIMEOUT_EXPIRED) {
                 last = state == GL32.GL_WAIT_FAILED ? State.FAILED : State.DONE;
                 delete();

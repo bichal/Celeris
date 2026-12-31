@@ -74,6 +74,13 @@ public final class TransitMigrator implements PayloadMigrator<TransitPayload> {
 
     @Override
     public void migrate(List<GraphSegment<TransitPayload>> removed, List<GraphSegment<TransitPayload>> created) {
+        if (orphanCount == 0 && !hasItems(removed)) {
+            if (events != null) {
+                placedFrom.clear();
+                reportPlacements(created);
+            }
+            return;
+        }
         indexCreated(created);
         placedFrom.clear();
         // Earlier orphans first: they have waited longest.
@@ -91,11 +98,25 @@ public final class TransitMigrator implements PayloadMigrator<TransitPayload> {
             moveQueue(old, payload.forward(), true, created);
             moveQueue(old, payload.backward(), false, created);
         }
+        for (int i = 0; i < created.size(); i++) {
+            TransitPayload payload = created.get(i).payload();
+            payload.forward().sortByProgress();
+            payload.backward().sortByProgress();
+        }
         if (events != null) {
             reportPlacements(created);
         }
         firstEntry.clear();
         entryCount = 0;
+    }
+
+    private static boolean hasItems(List<GraphSegment<TransitPayload>> removed) {
+        for (int i = 0; i < removed.size(); i++) {
+            if (!removed.get(i).payload().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void reportPlacements(List<GraphSegment<TransitPayload>> created) {
@@ -194,13 +215,13 @@ public final class TransitMigrator implements PayloadMigrator<TransitPayload> {
             int p = entryIndex[e];
             int count = segment.positionCount();
             if (p + 1 < count && segment.rawPositionAt(p + 1) == to) {
-                segment.payload().forward().insertSorted(handle, speed, p + along);
+                segment.payload().forward().addTail(handle, speed, p + along);
                 return true;
             }
             if (p > 0 && segment.rawPositionAt(p - 1) == to) {
                 // travelling toward the segment's A end: edges are counted from B
                 int travelled = segment.length() - p;
-                segment.payload().backward().insertSorted(handle, speed, travelled + along);
+                segment.payload().backward().addTail(handle, speed, travelled + along);
                 return true;
             }
         }

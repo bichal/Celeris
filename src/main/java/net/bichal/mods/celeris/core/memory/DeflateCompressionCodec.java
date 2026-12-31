@@ -99,7 +99,7 @@ final class DeflateCompressionCodec implements CompressionCodec {
             }
         }
         HeapDeflate.State state = HeapDeflate.state();
-        Inflater inflater = state.inflater;
+        Inflater inflater = state.inflater();
         try {
             ByteBuffer srcView = backend.byteBuffer(srcHandle, srcOffset, srcLength);
             if (srcView != null) {

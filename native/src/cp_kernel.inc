@@ -14,7 +14,7 @@
 //
 // Semantics: Minecraft 1.21 Entity.move() + ItemEntity.tick() restricted to
 // terrain made of full cubes. The Java reference (JavaPhysicsKernel) is
-// line-for-line the same algorithm; NativePhysicsParityTest checks both
+// the same algorithm; PhysicsParityTest checks both
 // agree bit for bit on every ISA.
 
 constexpr double EPS = 1.0e-7;                       // Shapes / VoxelShape epsilon
@@ -104,7 +104,6 @@ inline double clamp_int(double v) {
 #endif
 }
 inline int32_t ifloor(double v) { return (int32_t) std::floor(clamp_int(v)); }
-inline int32_t iceil(double v) { return (int32_t) std::ceil(clamp_int(v)); }
 // Same floor/ceil for values the caller has already bounded. collide_body accepts a
 // body only if |position| <= POS_LIMIT and |velocity| <= VEL_LIMIT (and sizes <=
 // SIZE_LIMIT), so every coordinate it floors or ceils is within about 1.2e8, far
@@ -113,21 +112,6 @@ inline int32_t iceil(double v) { return (int32_t) std::ceil(clamp_int(v)); }
 inline int32_t ifloor_bounded(double v) { return (int32_t) std::floor(v); }
 inline int32_t iceil_bounded(double v) { return (int32_t) std::ceil(v); }
 inline bool is_solid(uint32_t c) { return (c - 1u) < 0xFEu; }
-
-// c ? a : b without a branch: the operands are data-dependent coin flips
-// (signs of random velocities), which the branch predictor gets wrong half
-// the time. Both sides are computed anyway; the bit select returns exactly
-// one of them, so results stay bit-identical to the ternary.
-inline double pick(bool c, double a, double b) {
-    uint64_t ia, ib;
-    std::memcpy(&ia, &a, 8);
-    std::memcpy(&ib, &b, 8);
-    const uint64_t m = (uint64_t) 0 - (uint64_t) c;
-    const uint64_t r = (ia & m) | (ib & ~m);
-    double out;
-    std::memcpy(&out, &r, 8);
-    return out;
-}
 
 // The section page holding block (x, y, z), or nullptr when the section is
 // outside the window or not loaded.
@@ -167,6 +151,9 @@ inline const uint8_t* single_page(const cp_terrain* t, int32_t x0, int32_t y0, i
 
 // Whether any block of the box is solid or not modelled (COMPLEX), or there are too many to look at.
 inline bool box_blocked(const cp_terrain* t, int32_t x0, int32_t y0, int32_t z0, int32_t x1, int32_t y1, int32_t z1) {
+    if ((x0 == x1) & (y0 == y1) & (z0 == z1)) {
+        return terrain_cell(t, x0, y0, z0) != CP_CELL_AIR;
+    }
     if (x0 > x1 || y0 > y1 || z0 > z1) {
         return false;
     }
@@ -358,9 +345,9 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
     }
     const double mx = vx, my = vy, mz = vz;
 
-    // AABB.expandTowards
-    const double e0[3] = {pick(mx < 0.0, x0 + mx, x0), pick(my < 0.0, y0 + my, y0), pick(mz < 0.0, z0 + mz, z0)};
-    const double e1[3] = {pick(mx > 0.0, x1 + mx, x1), pick(my > 0.0, y1 + my, y1), pick(mz > 0.0, z1 + mz, z1)};
+    // Only the floors and ceils use these sums, so the sign of a zero does not matter.
+    const double e0[3] = {x0 + (mx < 0.0 ? mx : 0.0), y0 + (my < 0.0 ? my : 0.0), z0 + (mz < 0.0 ? mz : 0.0)};
+    const double e1[3] = {x1 + (mx > 0.0 ? mx : 0.0), y1 + (my > 0.0 ? my : 0.0), z1 + (mz > 0.0 ? mz : 0.0)};
     // Each axis is checked on its own BEFORE the product: three spans of a few
     // million blocks multiply past 2^63 and wrap (2^22 * 2^21 * 2^21 = 2^64 -> 0),
     // which passed the MAX_CELLS test and let the gather write past L.cell.
@@ -382,7 +369,6 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
     // Gather. Anything not modelled exactly anywhere in the swept region
     // (fluids, partial shapes, blocks with entityInside/stepOn effects,
     // unloaded sections) sends the body down the vanilla path.
-    bool any_solid = false;
     bool any_complex = false;
     L.last_rank = NO_RANK;
     int32_t k = 0;
@@ -393,15 +379,13 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
         // One flat loop over the box (x fastest): a single exit branch
         // instead of one per row and layer, each mispredicted for the
         // 1-3 block spans items have.
-        const uint32_t x0c = (uint32_t) L.lo[0] & 15u;
-        uint32_t row = (((uint32_t) L.lo[1] & 15u) << 8) | (((uint32_t) L.lo[2] & 15u) << 4);
-        int32_t cx = 0, cy = 0, cz = 0;
+        int32_t index = ((L.lo[1] & 15) << 8) | ((L.lo[2] & 15) << 4) | (L.lo[0] & 15);
+        int32_t cx = 0, cy = 0;
         for (; k < (int32_t) cells; k++) {
-            const uint32_t c = page[row | (x0c + (uint32_t) cx)];
+            const uint32_t c = page[index];
             L.cell[k] = (uint8_t) c;
             any_complex |= c == CP_CELL_COMPLEX;
             const bool solid = is_solid(c);
-            any_solid |= solid;
             L.last_rank = solid ? k : L.last_rank;
             // advance x, carrying into y, then z (all within the one section)
             const bool wrap_x = ++cx == L.n[0];
@@ -409,8 +393,8 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
             cy += wrap_x;
             const bool wrap_y = cy == L.n[1];
             cy = wrap_y ? 0 : cy;
-            cz += wrap_y;
-            row = (((uint32_t) (L.lo[1] + cy) & 15u) << 8) | (((uint32_t) (L.lo[2] + cz) & 15u) << 4);
+            // Rank runs x, y, z but page strides are 1, 256, 16.
+            index += 1 + (wrap_x ? 256 - L.n[0] : 0) + (wrap_y ? 16 - 256 * L.n[1] : 0);
         }
     } else {
         // n[2] * n[1] * n[0] == cells <= MAX_CELLS iterations, like the loop above. A page is looked up once per
@@ -429,7 +413,6 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
                     }
                     L.cell[k] = (uint8_t) c;
                     const bool solid = is_solid(c);
-                    any_solid |= solid;
                     L.last_rank = solid ? k : L.last_rank;
                 }
             }
@@ -440,6 +423,7 @@ inline int collide_body(const Columns& C, const cp_terrain* t, int32_t i, int32_
     }
 
     // ItemEntity: noPhysics = !level.noCollision(this, box.deflate(1.0E-7)) -> moveTowardsClosestSpace
+    const bool any_solid = L.last_rank != NO_RANK;
     if (any_solid) {
         for (int32_t cz = ifloor_bounded(z0 + EPS); cz <= iceil_bounded(z1 - EPS) - 1; cz++) {
             for (int32_t cy = ifloor_bounded(y0 + EPS); cy <= iceil_bounded(y1 - EPS) - 1; cy++) {

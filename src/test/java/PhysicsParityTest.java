@@ -1,4 +1,6 @@
 import net.bichal.mods.celeris.physics.BodyBatch;
+import net.bichal.mods.celeris.physics.BodyParams;
+import net.bichal.mods.celeris.physics.CellClass;
 import net.bichal.mods.celeris.physics.PhysicsFactory;
 import net.bichal.mods.celeris.physics.PhysicsJniTestAccess;
 import net.bichal.mods.celeris.physics.PhysicsMode;
@@ -162,7 +164,8 @@ class PhysicsParityTest {
                 int da = a.step(ta, rules);
                 assertEquals(da, b.step(tb, rules), at + ": deferred count");
                 for (int k = 0; k < da; k++) {
-                    assertEquals(a.deferred(k), b.deferred(k), at + ": deferred[" + k + "]");
+                    int left = a.deferred(k), right = b.deferred(k);
+                    if (left != right) assertEquals(left, right, at + ": deferred[" + k + "]");
                 }
                 for (int i = 0; i < BODIES; i++) {
                     if (!sameBits(a.x(i), b.x(i)) || !sameBits(a.y(i), b.y(i)) || !sameBits(a.z(i), b.z(i))
@@ -182,5 +185,68 @@ class PhysicsParityTest {
 
     private static boolean sameBits(double a, double b) {
         return Double.doubleToRawLongBits(a) == Double.doubleToRawLongBits(b);
+    }
+
+    @Test
+    void smallJavaBatches() {
+        checkSmall(PhysicsTestAccess.javaFactory());
+    }
+
+    @Test
+    void smallJniBatches() {
+        checkSmall(jniOrSkip());
+    }
+
+    @Test
+    void smallFfmBatches() {
+        checkSmall(nativeOrSkip());
+    }
+
+    private static void checkSmall(PhysicsFactory factory) {
+        try (BodyBatch b = factory.newBatch(128, PhysicsMode.VANILLA, 7);
+             TerrainView t = factory.newTerrain(130, 1, 1)) {
+            assertThrows(NullPointerException.class, () -> b.add(null, 1, 1, 0, 0, 0, 0, 0, 0, false, 0));
+            assertEquals(0, b.size());
+            // The original counting sort visited these buckets in this order, including collisions.
+            double[] x = {0.5, 0.6, 0.2, 0.7, 0.3, 1.4};
+            for (int i = 0; i < x.length; i++) {
+                b.add(BodyParams.ITEM, 1, 1, i * 3, 0, 0, 0, 0, 0, false, 0);
+            }
+            assertEquals(0, b.broadphase(0));
+            for (int i = 0; i < x.length; i++) {
+                b.setPosition(i, x[i], 0, 0);
+            }
+            int[] second = {2, 4, 1, 3, 5, 2, 4};
+            for (boolean stop : new boolean[] {true, false, true}) {
+                assertEquals(stop ? 8 : 13, b.broadphase(0, stop));
+                for (int k = 0; k < second.length; k++) {
+                    assertEquals(k < 5 ? 0 : 1, b.pairA(k));
+                    assertEquals(second[k], b.pairB(k));
+                }
+            }
+
+            byte[] air = new byte[TerrainView.SECTION_BYTES];
+            for (int i = 0; i < 130; i++) {
+                t.setSection(i, 0, 0, air, 0);
+                t.setCell(i * 16, 0, 0, i);
+            }
+            for (int i = 0; i < 130; i++) {
+                assertEquals(i, t.cell(i * 16, 0, 0));
+                t.clearSection(i, 0, 0);
+            }
+            t.setCell(1, 1, 1, 1);
+            assertEquals(CellClass.COMPLEX, t.cell(1, 1, 2));
+            t.setOrigin(-1, 0, -1);
+            assertEquals(CellClass.COMPLEX, t.cell(1, 1, 1));
+            t.setSection(-1, 0, -1, air, 0);
+            for (int i = 0; i < b.size(); i++) {
+                b.setPosition(i, -4, 5, -4);
+                b.setVelocity(i, 0.2, -0.1, -0.3);
+            }
+            assertEquals(0, b.step(t, 0));
+            t.close();
+            assertThrows(IllegalStateException.class, () -> b.step(t, 0));
+            assertThrows(IllegalStateException.class, () -> t.setCell(0, 0, 0, 0));
+        }
     }
 }

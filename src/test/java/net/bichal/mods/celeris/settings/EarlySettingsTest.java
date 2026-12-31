@@ -54,4 +54,11 @@ class EarlySettingsTest {
         assertFalse(EarlySettings.isOn(Files.writeString(dir.resolve("new.toml"), "[world]\n\tfast = false\n"), "fast", true));
         assertFalse(EarlySettings.isOn(Files.writeString(dir.resolve("mod.properties"), "world.fast=false\n"), "fast", true));
     }
+
+    @Test
+    void invalidSwitchUsesTheDeclaredDefault() throws IOException {
+        Path file = Files.writeString(dir.resolve("test.properties"), "section.fast=perhaps");
+        assertTrue(EarlySettings.isOn(file, "fast", true));
+        assertFalse(EarlySettings.isOn(file, "fast", false));
+    }
 }

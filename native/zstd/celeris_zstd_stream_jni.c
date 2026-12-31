@@ -4,8 +4,6 @@
 #include "zstd.h"
 #include "celeris_zstd_stream_jni.h"
 
-#define AS_PTR(type, v) ((type) (intptr_t) (v))
-
 /* Indices in the JNIEnv function table, from the JNI specification. */
 enum { GET_DIRECT_BUFFER_ADDRESS = 230, GET_DIRECT_BUFFER_CAPACITY = 231 };
 /* zstd error codes (zstd_errors.h) returned for invalid JNI arguments. */
@@ -109,11 +107,9 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_ZSTD_STREAM_JNI(nativeDecompre
     return (int64_t) ZSTD_sizeof_DCtx(AS_PTR(const ZSTD_DCtx *, dctx));
 }
 
-CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_ZSTD_STREAM_JNI(nativeCompress)(
-        void *env, void *cls, int64_t cctx, void *src, int32_t srcOffset, int32_t srcSize,
+static int64_t step(void *env, int64_t ctx, int compress, void *src, int32_t srcOffset, int32_t srcSize,
         void *dst, int32_t dstOffset, int32_t dstCapacity) {
-    (void) cls;
-    if (cctx == 0) {
+    if (ctx == 0) {
         return GENERIC_ERROR;
     }
     uint8_t *from, *to;
@@ -130,39 +126,32 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_ZSTD_STREAM_JNI(nativeCompress
     }
     ZSTD_inBuffer in = { from, (size_t) srcSize, 0 };
     ZSTD_outBuffer out = { to, (size_t) dstCapacity, 0 };
-    size_t left;
+    if (compress) {
+        size_t left;
+        do {
+            left = ZSTD_compressStream2(AS_PTR(ZSTD_CCtx *, ctx), &out, &in, ZSTD_e_flush);
+        } while (!ZSTD_isError(left) && left != 0 && out.pos < out.size);
+        return progress(left, in.pos, out.pos);
+    }
+    size_t result = 0, read, written;
     do {
-        left = ZSTD_compressStream2(AS_PTR(ZSTD_CCtx *, cctx), &out, &in, ZSTD_e_flush);
-    } while (!ZSTD_isError(left) && left != 0 && out.pos < out.size);
-    return progress(left, in.pos, out.pos);
+        read = in.pos;
+        written = out.pos;
+        result = ZSTD_decompressStream(AS_PTR(ZSTD_DCtx *, ctx), &out, &in);
+    } while (!ZSTD_isError(result) && in.pos < in.size && out.pos < out.size && (in.pos != read || out.pos != written));
+    return progress(result, in.pos, out.pos);
+}
+
+CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_ZSTD_STREAM_JNI(nativeCompress)(
+        void *env, void *cls, int64_t cctx, void *src, int32_t srcOffset, int32_t srcSize,
+        void *dst, int32_t dstOffset, int32_t dstCapacity) {
+    (void) cls;
+    return step(env, cctx, 1, src, srcOffset, srcSize, dst, dstOffset, dstCapacity);
 }
 
 CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_ZSTD_STREAM_JNI(nativeDecompress)(
         void *env, void *cls, int64_t dctx, void *src, int32_t srcOffset, int32_t srcSize,
         void *dst, int32_t dstOffset, int32_t dstCapacity) {
     (void) cls;
-    if (dctx == 0) {
-        return GENERIC_ERROR;
-    }
-    uint8_t *from, *to;
-    int err = check_range(env, src, srcOffset, srcSize, &from);
-    if (err != 0) {
-        return err;
-    }
-    err = check_range(env, dst, dstOffset, dstCapacity, &to);
-    if (err != 0) {
-        return err;
-    }
-    if (dstCapacity == 0) {
-        return 0;
-    }
-    ZSTD_inBuffer in = { from, (size_t) srcSize, 0 };
-    ZSTD_outBuffer out = { to, (size_t) dstCapacity, 0 };
-    size_t result = 0, read, written;
-    do {
-        read = in.pos;
-        written = out.pos;
-        result = ZSTD_decompressStream(AS_PTR(ZSTD_DCtx *, dctx), &out, &in);
-    } while (!ZSTD_isError(result) && in.pos < in.size && out.pos < out.size && (in.pos != read || out.pos != written));
-    return progress(result, in.pos, out.pos);
+    return step(env, dctx, 0, src, srcOffset, srcSize, dst, dstOffset, dstCapacity);
 }

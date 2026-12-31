@@ -53,6 +53,10 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_DEFLATE_JNI(nativeDecompressAr
         void *env, void *cls, int64_t decompressor, void *src, int32_t srcOffset, int32_t srcSize,
         void *dst, int32_t dstOffset, int32_t dstCapacity);
 
+CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_DEFLATE_JNI(nativeDecompressToAddress)(
+        void *env, void *cls, int64_t decompressor, void *src, int32_t srcOffset, int32_t srcSize,
+        int64_t dst, int32_t dstCapacity);
+
 #ifdef __cplusplus
 }
 #endif

@@ -12,7 +12,7 @@ import java.nio.ByteBuffer;
 final class ZstdStreamJniBinding {
 
     static {
-        System.load(ZstdLibrary.path().toAbsolutePath().toString());
+        ZstdLibrary.Jni.load();
     }
 
     private ZstdStreamJniBinding() {

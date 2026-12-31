@@ -85,6 +85,8 @@ int main(int count, char **arguments) {
     Array packed = array(SECTION, 1);
     int64_t there = CALL(nativeCreate)(NULL, NULL, 12345), here = CALL(nativeCreate)(NULL, NULL, 12345);
     CHECK(there != 0 && here != 0);
+    /* A zero initial range used to loop forever before nativeStart. */
+    CHECK(CALL(nativeNumber)(ENV, NULL, there, 1, 8, 42) == 42);
     for (round = 0; round < rounds; round++) {
         uint16_t *kinds = (uint16_t *) (void *) palette.data, *blocks = (uint16_t *) (void *) world.data;
         int32_t size = 1 + (int32_t) next(round % 3 == 0 ? 256 : 12);

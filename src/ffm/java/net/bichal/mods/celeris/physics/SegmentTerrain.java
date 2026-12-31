@@ -1,12 +1,8 @@
 package net.bichal.mods.celeris.physics;
 
 import java.lang.foreign.Arena;
-import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.StructLayout;
 import java.lang.foreign.ValueLayout;
-
-import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
 
 /**
  * {@link TerrainView} on off-heap memory: the shared terrain model in
@@ -14,22 +10,7 @@ import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
  * the directory, pages and friction table, which is what the native kernel receives.
  */
 @SuppressWarnings({"Since15", "preview", "RedundantSuppression"})
-final class SegmentTerrain extends AbstractTerrain {
-
-    /** Mirrors {@code struct cp_terrain}; natural alignment, 48 bytes. */
-    static final StructLayout HEADER = MemoryLayout.structLayout(
-            ValueLayout.ADDRESS.withName("directory"),
-            ValueLayout.ADDRESS.withName("pages"),
-            ValueLayout.ADDRESS.withName("friction"),
-            ValueLayout.JAVA_INT.withName("origin_x"),
-            ValueLayout.JAVA_INT.withName("origin_y"),
-            ValueLayout.JAVA_INT.withName("origin_z"),
-            ValueLayout.JAVA_INT.withName("size_x"),
-            ValueLayout.JAVA_INT.withName("size_y"),
-            ValueLayout.JAVA_INT.withName("size_z"));
-
-    private static final long H_PAGES = HEADER.byteOffset(groupElement("pages"));
-    private static final long H_ORIGIN_X = HEADER.byteOffset(groupElement("origin_x"));
+final class SegmentTerrain extends NativeTerrain {
 
     private final Arena arena = Arena.ofShared();
     final MemorySegment header;
@@ -40,27 +21,24 @@ final class SegmentTerrain extends AbstractTerrain {
 
     SegmentTerrain(int sizeX, int sizeY, int sizeZ) {
         super(sizeX, sizeY, sizeZ);
-        // One block, each part on its own cache lines.
-        long frictionOffset = 64;
-        long directoryOffset = frictionOffset + 256L * Float.BYTES;
-        MemorySegment tables = arena.allocate(directoryOffset + (long) sections * Integer.BYTES, 64);
-        header = tables.asSlice(0, HEADER);
-        friction = tables.asSlice(frictionOffset, 256L * Float.BYTES);
-        directory = tables.asSlice(directoryOffset);
-        clearDirectory();
-        for (int c = 0; c < 256; c++) {
-            setFrictionAt(c, DEFAULT_FRICTION);
-        }
-        header.set(ValueLayout.ADDRESS, HEADER.byteOffset(groupElement("directory")), directory);
-        header.set(ValueLayout.ADDRESS, HEADER.byteOffset(groupElement("friction")), friction);
-        header.set(ValueLayout.JAVA_INT, HEADER.byteOffset(groupElement("size_x")), sizeX);
-        header.set(ValueLayout.JAVA_INT, HEADER.byteOffset(groupElement("size_y")), sizeY);
-        header.set(ValueLayout.JAVA_INT, HEADER.byteOffset(groupElement("size_z")), sizeZ);
         try {
-            initPages();
+            MemorySegment tables = arena.allocate(DIRECTORY + (long) sections * Integer.BYTES, 64);
+            header = tables.asSlice(0, FRICTION);
+            friction = tables.asSlice(FRICTION, 256L * Float.BYTES);
+            directory = tables.asSlice(DIRECTORY);
+            header.set(ValueLayout.ADDRESS, H_DIRECTORY, directory);
+            header.set(ValueLayout.ADDRESS, H_FRICTION, friction);
+            initTables();
         } catch (Throwable t) {
-            arena.close();
+            close();
             throw t;
+        }
+    }
+
+    @Override
+    void checkOpen() {
+        if (!arena.scope().isAlive()) {
+            throw new IllegalStateException("terrain closed");
         }
     }
 
@@ -112,28 +90,35 @@ final class SegmentTerrain extends AbstractTerrain {
     @Override
     void resizePages(int oldCapacity, int newCapacity) {
         Arena next = Arena.ofShared();
-        // +64: the kernels never read past a page, but keep a cache line of slack anyway.
-        MemorySegment grown = next.allocate((long) newCapacity * PAGE + 64, 64);
-        if (pages != null) {
-            MemorySegment.copy(pages, 0, grown, 0, (long) oldCapacity * PAGE);
+        MemorySegment grown;
+        try {
+            grown = next.allocate((long) newCapacity * PAGE, 64);
+            if (pages != null) {
+                MemorySegment.copy(pages, 0, grown, 0, (long) oldCapacity * PAGE);
+            }
+            header.set(ValueLayout.ADDRESS, H_PAGES, grown);
+        } catch (Throwable t) {
+            next.close();
+            throw t;
+        }
+        if (pagesArena != null) {
             pagesArena.close();
         }
         pages = grown;
         pagesArena = next;
-        header.set(ValueLayout.ADDRESS, H_PAGES, pages);
     }
 
     @Override
-    void originChanged() {
-        header.set(ValueLayout.JAVA_INT, H_ORIGIN_X, originX);
-        header.set(ValueLayout.JAVA_INT, H_ORIGIN_X + 4, originY);
-        header.set(ValueLayout.JAVA_INT, H_ORIGIN_X + 8, originZ);
+    void headerInt(long offset, int value) {
+        header.set(ValueLayout.JAVA_INT, offset, value);
     }
 
     @Override
     public void close() {
         if (arena.scope().isAlive()) { // idempotent, like the heap and JNI terrains
-            pagesArena.close();
+            if (pagesArena != null) {
+                pagesArena.close();
+            }
             arena.close();
         }
     }

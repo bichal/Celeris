@@ -34,7 +34,6 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
         this.nodes = nodes;
         this.dirtyQueue = dirtyQueue;
         this.solver = new SignalSolver(topology, nodes, dirtyQueue, budget);
-        this.solver.setLevelChangeSink(this::onChanged);
     }
 
     /** The solver this graph feeds -- shared with the pipeline layer so both drive the same state. */
@@ -49,9 +48,8 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
     @Override
     public void addNode(NodeId id, ConnectionMask connections, boolean isSource) {
         int[] before = neighborScratch;
-        int beforeCount = neighborsBefore(id, before);
-
         int known = topology.denseIndexOf(id);
+        int beforeCount = known < 0 ? 0 : topology.neighborDenseIndices(known, before);
         int level = known < 0 ? 0 : nodes.signalLevel(known);
 
         topology.addNode(id, connections);
@@ -94,7 +92,7 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
             addNode(id, connections, false);
             return;
         }
-        if (topology.connectionsOf(id).equals(connections)) {
+        if (topology.connectionBitsAt(idx) == connections.bits()) {
             return;
         }
         int[] before = neighborScratch;
@@ -147,19 +145,15 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
 
     @Override
     public void addListener(DiscreteGraphListener listener) {
+        if (listeners.isEmpty()) {
+            solver.setLevelChangeSink(this::onChanged);
+        }
         listeners.add(listener);
     }
 
     // Mutations are server-thread only (same contract as NetworkTopologyImpl),
     // so one reusable 6-slot scratch replaces a List<Integer> per call.
     private final int[] neighborScratch = new int[NetworkTopology.MAX_NEIGHBORS];
-    private final int[] currentScratch = new int[NetworkTopology.MAX_NEIGHBORS];
-
-    /** Neighbors of a node that may not be registered yet (addNode path); 0 if unknown. */
-    private int neighborsBefore(NodeId id, int[] out) {
-        int idx = topology.denseIndexOf(id);
-        return idx < 0 ? 0 : topology.neighborDenseIndices(idx, out);
-    }
 
     private void markAll(int[] indices, int count) {
         for (int i = 0; i < count; i++) {
@@ -168,7 +162,7 @@ public final class DiscreteGraphImpl implements DiscreteGraph {
     }
 
     private void markCurrentNeighborsDirty(int denseIndex) {
-        int[] cur = currentScratch;
+        int[] cur = neighborScratch;
         int n = topology.neighborDenseIndices(denseIndex, cur);
         markAll(cur, n);
     }

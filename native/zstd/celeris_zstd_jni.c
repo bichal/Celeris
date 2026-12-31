@@ -6,8 +6,6 @@
 #include "zstd.h"
 #include "celeris_zstd_jni.h"
 
-#define AS_PTR(type, v) ((type) (intptr_t) (v))
-
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL JNI_OnLoad(void *vm, void *reserved) {
     (void) vm;
     (void) reserved;

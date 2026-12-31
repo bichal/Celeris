@@ -48,7 +48,7 @@ struct Coder {
     uint8_t light[WITH_BELOW];
     /* By the number of a block, so that any fits. The system only gives memory for the pages that are used. */
     uint32_t picked[MOST_KINDS];
-    uint16_t place_of[MOST_KINDS];
+    uint8_t place_of[MOST_KINDS];
 };
 
 void fill(uint16_t *table, int size, int likely) {
@@ -107,7 +107,10 @@ CELERIS_NOINLINE uint64_t shift(Coder *c, uint64_t low) {
     if (low < 0xFF000000u || low > 0xFFFFFFFFu) {
         uint8_t carry = (uint8_t) (low >> 32), next = c->held;
         if (c->size + c->holding > c->capacity && !c->failed) {
-            size_t more = c->capacity * 2 > c->size + c->holding ? c->capacity * 2 : c->size + c->holding;
+            size_t more = c->capacity ? c->capacity * 2 : 4096;
+            if (more < c->size + c->holding) {
+                more = c->size + c->holding;
+            }
             uint8_t *larger = (uint8_t *) realloc(c->out, more);
             if (larger == NULL) {
                 c->failed = true;
@@ -151,20 +154,15 @@ struct End {
     /* likely: of 65536, that it is yes. */
     CELERIS_INLINE bool code(uint32_t likely, bool bit) {
         uint32_t bound = (range >> 16) * likely;
+        if (!WRITES) {
+            bit = value < bound;
+        }
+        uint32_t skip = bit ? 0 : bound;
+        range = bit ? bound : range - bound;
         if (WRITES) {
-            if (bit) {
-                range = bound;
-            } else {
-                low += bound;
-                range -= bound;
-            }
-        } else if (value < bound) {
-            range = bound;
-            bit = true;
+            low += skip;
         } else {
-            value -= bound;
-            range -= bound;
-            bit = false;
+            value -= skip;
         }
         while (range < 1u << 24) {
             range <<= 8;
@@ -180,11 +178,23 @@ struct End {
     CELERIS_INLINE bool code(uint16_t *entry, bool bit) {
         uint32_t count = *entry & 15u, likely = *entry >> 4;
         bit = code(clamp(likely, 8, 4088) << 4, bit);
-        likely = bit ? likely + ((4095u - likely) >> BIT_RATE[count]) : likely - (likely >> BIT_RATE[count]);
+        uint32_t rate = BIT_RATE[count];
+        likely = bit ? likely + ((4095u - likely) >> rate) : likely - (likely >> rate);
         *entry = (uint16_t) (likely << 4 | (count < 15 ? count + 1 : count));
         return bit;
     }
 };
+
+template<bool WRITES>
+int32_t number(Coder *c, int32_t bits, uint32_t value) {
+    End<WRITES> end(c);
+    uint32_t read = 0;
+    for (int bit = (bits < 31 ? bits : 31) - 1; bit >= 0; bit--) {
+        read = read << 1 | (end.code(32768u, (value >> bit & 1u) != 0) ? 1u : 0u);
+    }
+    end.done();
+    return (int32_t) read;
+}
 
 /* What is known about a row before it is read: how the one below it was, and those around. */
 template<typename T>
@@ -194,10 +204,7 @@ CELERIS_INLINE int surroundings(const uint8_t *state, const T *v, int start, int
             | (!first && v[start - ROW] == v[below - ROW] ? 1 << 5 : 0) | (!first && v[start - 1] == v[below - 1] ? 1 << 6 : 0);
 }
 
-template<bool WRITES>
-void code_blocks(Coder *c, const uint16_t *palette, int size) {
-    uint16_t *const v = c->blocks;
-    uint16_t order[256];
+void sort_palette(const Coder *c, uint16_t *order, const uint16_t *palette, int size) {
     /* Those that were picked most come first. */
     for (int i = 0; i < size; i++) {
         uint16_t block = palette[i];
@@ -212,6 +219,13 @@ void code_blocks(Coder *c, const uint16_t *palette, int size) {
         }
         order[j] = block;
     }
+}
+
+template<bool WRITES>
+void code_blocks(Coder *c, const uint16_t *palette, int size) {
+    uint16_t *const v = c->blocks;
+    uint16_t order[256];
+    bool sorted = false;
     uint8_t state[ROW + LAYER] = {0};
     End<WRITES> end(c);
     for (int row = 0; row < LAYER; row++) {
@@ -263,6 +277,11 @@ void code_blocks(Coder *c, const uint16_t *palette, int size) {
                     second += (4095u - second) >> 4;
                 } else {
                     second -= second >> 4;
+                    /* Picks change only after the first miss. Solid sections never need the order. */
+                    if (!sorted) {
+                        sort_palette(c, order, palette, size);
+                        sorted = true;
+                    }
                     const uint32_t context = hash(down, west);
                     uint32_t found = 0;
                     for (int i = 0, asked = 0; i < size && asked < NAMED; i++) {
@@ -412,18 +431,27 @@ bool pack(const Coder *c, const uint16_t *palette, uint32_t size, uint32_t count
     for (int at = LAYER; at < WITH_BELOW; at += EACH, out += 8) {
         uint64_t packed = 0;
         const int left = WITH_BELOW - at, here = left < EACH ? left : (int) EACH;
-        for (int i = 0; i < here; i++) {
-            uint16_t block = c->blocks[at + i];
+        /* Solid words need only one palette lookup. */
+        if ((BITS == 4 || BITS == 8) && memcmp(c->blocks + at, c->blocks + at + 1, (EACH - 1) * sizeof(uint16_t)) == 0) {
+            uint16_t block = c->blocks[at];
             uint32_t place = c->place_of[block];
-            good &= place < size && palette[place & 255] == block;
-            some[i & 3][place & 255]++;
-            packed |= (uint64_t) place << (i * BITS);
+            good &= (place < size) & (palette[place] == block);
+            some[0][place] += EACH;
+            packed = place * (UINT64_MAX / ((1u << BITS) - 1));
+        } else {
+            for (int i = 0; i < here; i++) {
+                uint16_t block = c->blocks[at + i];
+                uint32_t place = c->place_of[block];
+                good &= (place < size) & (palette[place] == block);
+                some[i & 3][place]++;
+                packed |= (uint64_t) place << (i * BITS);
+            }
         }
         for (int i = 0; i < 8; i++) {
             out[i] = (uint8_t) (packed >> (56 - 8 * i));
         }
     }
-    for (int i = 0; i < 256; i++) {
+    for (uint32_t i = 0; i < (uint32_t) size; i++) {
         counts[i] = some[0][i] + some[1][i] + some[2][i] + some[3][i];
     }
     return good;
@@ -448,7 +476,7 @@ bool palette_of(void *env, Coder *c, void *array, int32_t size, uint16_t palette
     }
     memset(palette + size, 0, (256 - (size_t) size) * sizeof *palette);
     for (int i = 0; i < size; i++) {
-        c->place_of[palette[i]] = (uint16_t) i;
+        c->place_of[palette[i]] = (uint8_t) i;
     }
     return true;
 }
@@ -486,6 +514,8 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeCreate)(void
     for (int i = 0; i < 1 << LIGHT_LOG; i++) {
         c->light_seen[i] = 2048u << 10 | 512u << 22;
     }
+    /* Even an out-of-order call must be able to normalize the range. */
+    c->range = 0xFFFFFFFFu;
     c->seed = (uint64_t) seed;
     fill(c->flags, FLAGS, 2048);
     fill(c->picks, 1 << PICKS_LOG, 375);
@@ -581,22 +611,7 @@ CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeFlag)(
 
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeNumber)(
         void *, void *, int64_t coder, int32_t writes, int32_t bits, int32_t value) {
-    Coder *c = of(coder);
-    uint32_t read = 0;
-    for (int bit = (bits < 31 ? bits : 31) - 1; bit >= 0; bit--) {
-        bool is = ((uint32_t) value >> bit & 1u) != 0;
-        if (writes) {
-            End<true> end(c);
-            is = end.code(32768u, is);
-            end.done();
-        } else {
-            End<false> end(c);
-            is = end.code(32768u, false);
-            end.done();
-        }
-        read = read << 1 | (is ? 1u : 0u);
-    }
-    return (int32_t) read;
+    return writes ? number<true>(of(coder), bits, (uint32_t) value) : number<false>(of(coder), bits, 0);
 }
 
 CELERIS_JNIEXPORT int32_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeUnpack)(
@@ -654,7 +669,7 @@ CELERIS_JNIEXPORT int64_t CELERIS_JNICALL CELERIS_SECTION_JNI(nativeTakeBlocks)(
     if (bad) {
         return 0;
     }
-    for (int i = 0; i < 256; i++) {
+    for (uint32_t i = 0; i < (uint32_t) size; i++) {
         counts[i] = some[0][i] + some[1][i] + some[2][i] + some[3][i];
     }
     if (!region(env, SET_CHARS, world, from, SECTION, c->blocks + LAYER) || !region(env, SET_INTS, counts_array, 0, size, counts)) {

@@ -6,13 +6,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
-import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Supplier;
 
 /**
@@ -62,7 +61,7 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
         void run() throws Exception;
     }
 
-    private static final int UNTRIED = 0, WORKS = 1, FAILED = 2;
+    private static final Object WORKS = new Object(), RESETTING = new Object();
     /** Uses after which what was told to break does. */
     private static final int BREAKS_AFTER = 20;
 
@@ -70,10 +69,10 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
     private final String mod, name, root, guards;
     private final P[] parts;
     private final CrashReports<P> crashes;
-    private final Map<P, Failure<P>> failed = new ConcurrentHashMap<>();
-    private final Set<P> tried = ConcurrentHashMap.newKeySet();
-    /** By ordinal, so that a part that works costs one read. */
-    private final AtomicIntegerArray states;
+    // One publication per transition. Null means untried, a Failure carries its own reason.
+    private final AtomicReferenceArray<Object> states;
+    private final Object[] checks;
+    private volatile boolean everFailed;
     private final List<String> toFail, toBreak, toTrust;
     private final AtomicInteger uses = new AtomicInteger();
     private volatile boolean changed;
@@ -91,7 +90,9 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
         this.guards = guards;
         this.parts = parts.getEnumConstants();
         this.log = LoggerFactory.getLogger(name + "/Health");
-        this.states = new AtomicIntegerArray(this.parts.length);
+        this.states = new AtomicReferenceArray<>(this.parts.length);
+        this.checks = new Object[this.parts.length];
+        Arrays.setAll(checks, i -> new Object());
         this.toFail = told("fail");
         this.toBreak = told("break");
         this.toTrust = told("trust");
@@ -107,8 +108,8 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
     public void start() {
         try {
             crashes.read(Mods.gameDir(), Mods.versionOf(mod)).forEach((part, report) -> {
-                states.set(part.ordinal(), FAILED);
-                failed.put(part, new Failure<>(part, report, true));
+                states.set(part.ordinal(), new Failure<>(part, report, true));
+                everFailed = true;
                 log.warn("{} stays off: the game crashed in it the last time ({}). {}'s settings can turn it on again.", part, report, name);
             });
         } catch (Exception | LinkageError e) {
@@ -121,10 +122,11 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
     /** What a setting counts as because a part has failed, or null. Any thread, often. */
     @SuppressWarnings("unchecked")
     public <T> T override(Setting<T> setting) {
-        if (failed.isEmpty()) {
+        if (!everFailed) {
             return null;
         }
-        for (P part : failed.keySet()) {
+        for (P part : parts) {
+            if (!failed(part)) continue;
             Object value = part.off().get(setting);
             if (value != null) {
                 return (T) value;
@@ -133,18 +135,26 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
         return null;
     }
 
+    @SuppressWarnings("unchecked")
     public List<Failure<P>> failures() {
-        return failed.values().stream().sorted(Comparator.comparing(Failure::part)).toList();
+        if (!everFailed) return List.of();
+        List<Failure<P>> failures = new ArrayList<>();
+        for (P part : parts) {
+            if (states.get(part.ordinal()) instanceof Failure<?> f) failures.add((Failure<P>) f);
+        }
+        return List.copyOf(failures);
     }
 
     /** Whether a part can be used: the first time, this tries it. Any thread. */
     public boolean ok(P part) {
-        int state = states.get(part.ordinal());
-        if (state != UNTRIED) {
-            return state == WORKS;
-        }
-        synchronized (part) {
-            if (!tried.contains(part) && !failed.containsKey(part)) {
+        Object state = states.get(part.ordinal());
+        return state == WORKS || state == null && check(part);
+    }
+
+    private boolean check(P part) {
+        int i = part.ordinal();
+        synchronized (checks[i]) {
+            if (states.get(i) == null) {
                 try {
                     String wrong = toFail.contains(part.name()) ? "it was told to fail" : part.check();
                     if (wrong != null) {
@@ -153,17 +163,15 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
                 } catch (Throwable e) {
                     turnOff(part, "its test failed", e);
                 }
-                tried.add(part);
+                states.compareAndSet(i, null, WORKS);
             }
+            return states.get(i) == WORKS;
         }
-        // Not over what another thread has just said of it.
-        states.compareAndSet(part.ordinal(), UNTRIED, failed.containsKey(part) ? FAILED : WORKS);
-        return states.get(part.ordinal()) == WORKS;
     }
 
     /** Whether it has failed, without trying it. */
     public boolean failed(P part) {
-        return states.get(part.ordinal()) == FAILED || failed.containsKey(part);
+        return states.get(part.ordinal()) instanceof Failure<?>;
     }
 
     /** Tries all that has not been, but for these. */
@@ -181,7 +189,7 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
 
     /** Something threw while a part worked: turns off the one whose code it was. {@link #changed()} says so. Any thread. */
     public void fail(P part, String why, Throwable cause) {
-        P culprit = blame(cause);
+        P culprit = cause == null ? null : blame(cause);
         turnOff(culprit == null || failed(culprit) ? part : culprit, why, cause);
         changed = true;
     }
@@ -193,17 +201,23 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
 
     private void turnOff(P part, String why, Throwable cause) {
         String said = cause == null ? why : why + ": " + describe(cause);
-        states.set(part.ordinal(), FAILED);
-        if (failed.putIfAbsent(part, new Failure<>(part, said, false)) == null) {
-            log.error("{} has been turned off: {}. The game goes on without it; {}'s settings can turn it on again.", part, said, name, cause);
-        }
+        int i = part.ordinal();
+        Failure<P> failure = new Failure<>(part, said, false);
+        Object previous;
+        do {
+            previous = states.get(i);
+            if (previous instanceof Failure<?>) return;
+        } while (!states.compareAndSet(i, previous, failure));
+        everFailed = true;
+        log.error("{} has been turned off: {}. The game goes on without it; {}'s settings can turn it on again.", part, said, name, cause);
     }
 
     private P blame(Throwable cause) {
-        for (Throwable one = cause; one != null; one = one.getCause()) {
+        var seen = new IdentityHashMap<Throwable, Boolean>();
+        for (Throwable one = cause; one != null && seen.put(one, true) == null; one = one.getCause()) {
             for (StackTraceElement frame : one.getStackTrace()) {
                 String in = frame.getClassName();
-                P part = in.startsWith(root) ? owner(in.substring(in.lastIndexOf('.') + 1)) : null;
+                P part = in.startsWith(root) && !in.startsWith(guards) ? owner(in.substring(in.lastIndexOf('.') + 1)) : null;
                 if (part != null) {
                     return part;
                 }
@@ -235,7 +249,8 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
 
     /** What went wrong and where in the mod, without the message: it may have the player's folders in it. */
     private String describe(Throwable cause) {
-        for (Throwable one = cause; one != null; one = one.getCause()) {
+        var seen = new IdentityHashMap<Throwable, Boolean>();
+        for (Throwable one = cause; one != null && seen.put(one, true) == null; one = one.getCause()) {
             for (StackTraceElement frame : one.getStackTrace()) {
                 String in = frame.getClassName();
                 if (in.startsWith(root) && !in.startsWith(guards)) {
@@ -322,15 +337,22 @@ public final class Failsafe<P extends Enum<P> & Failsafe.Part> {
      * @param forget drops what the part remembers of its failure, before it is tried
      */
     public boolean retry(P part, Runnable forget) {
-        crashes.forgive(part);
-        tried.remove(part); // first: one that is on without having been tried is taken to work
-        failed.remove(part);
-        states.set(part.ordinal(), UNTRIED);
-        forget.run();
-        boolean on = ok(part);
-        if (on) {
-            changed = true;
+        int i = part.ordinal();
+        Object old;
+        synchronized (checks[i]) {
+            old = states.getAndSet(i, RESETTING);
+            if (old == RESETTING) return false;
         }
-        return on;
+        try {
+            forget.run();
+            crashes.forgive(part);
+        } catch (RuntimeException | Error failure) {
+            states.compareAndSet(i, RESETTING, old);
+            throw failure;
+        }
+        // Keep a failure reported during cleanup.
+        if (!states.compareAndSet(i, RESETTING, null) || !ok(part)) return false;
+        changed = true;
+        return true;
     }
 }

@@ -190,29 +190,28 @@ public final class SimdVectorBackend implements VectorBackend {
 
     @Override
     public void thresholdMaskBits(float[] values, long[] outBits, int length, float threshold) {
-        // Species length is a power of two <= 64 for every float species, so a
-        // 64-bit word always holds a whole number of lane-masks: pack them by
-        // shifting each mask's toLong() into position. Tail lanes handled by
-        // a masked load so out-of-range lanes read as 0 and compare false
-        // (threshold is finite in all practical uses; -Infinity threshold
-        // would need the scalar path, which the tail loop below covers).
+        // Each full word holds a whole number of vectors.
         int lanes = SPECIES.length();
         FloatVector vt = FloatVector.broadcast(SPECIES, threshold);
-        int words = (length + 63) >>> 6;
         int i = 0;
-        for (int w = 0; w < words; w++) {
-            long bits = 0L;
-            int wordEnd = Math.min(length, (w + 1) << 6);
-            int shift = 0;
-            for (; i + lanes <= wordEnd; i += lanes, shift += lanes) {
-                bits |= FloatVector.fromArray(SPECIES, values, i).compare(VectorOperators.GT, vt).toLong() << shift;
+        for (; i <= length - 64; i += 64) {
+            long bits = 0;
+            for (int shift = 0; shift < 64; shift += lanes) {
+                bits |= FloatVector.fromArray(SPECIES, values, i + shift).compare(VectorOperators.GT, vt).toLong() << shift;
             }
-            for (; i < wordEnd; i++, shift++) {
+            outBits[i >>> 6] = bits;
+        }
+        if (i < length) {
+            long bits = 0;
+            for (; i <= length - lanes; i += lanes) {
+                bits |= FloatVector.fromArray(SPECIES, values, i).compare(VectorOperators.GT, vt).toLong() << i;
+            }
+            for (; i < length; i++) {
                 if (values[i] > threshold) {
-                    bits |= 1L << shift;
+                    bits |= 1L << i;
                 }
             }
-            outBits[w] = bits;
+            outBits[length >>> 6] = bits;
         }
     }
 

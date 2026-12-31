@@ -1,6 +1,7 @@
 package net.bichal.mods.celeris.client.gl;
 
-import java.util.TreeSet;
+import it.unimi.dsi.fastutil.longs.LongAVLTreeSet;
+import net.bichal.mods.celeris.util.math.BranchlessTables;
 
 /**
  * Squares of a texture, each a power of two: a large one is split in four for smaller ones, and four free ones become
@@ -10,16 +11,19 @@ public final class SquarePool {
 
     private final int smallest, largest;
     /** Free squares by size: from {@link #smallest}, each twice the one before. In order, so that what is used stays together. */
-    private final TreeSet<Long>[] free;
+    private final LongAVLTreeSet[] free;
 
     /** @param width a multiple of {@code largest}, as {@code height}; {@code smallest} and {@code largest} are powers of two */
-    @SuppressWarnings("unchecked")
     public SquarePool(int width, int height, int smallest, int largest) {
+        if (!BranchlessTables.isPowerOfTwo(smallest) || !BranchlessTables.isPowerOfTwo(largest)
+                || smallest > largest) {
+            throw new IllegalArgumentException("Invalid square sizes " + smallest + " to " + largest);
+        }
         this.smallest = smallest;
         this.largest = largest;
-        this.free = new TreeSet[index(largest) + 1];
+        this.free = new LongAVLTreeSet[index(largest) + 1];
         for (int i = 0; i < free.length; i++) {
-            free[i] = new TreeSet<>();
+            free[i] = new LongAVLTreeSet();
         }
         for (int y = 0; y + largest <= height; y += largest) {
             for (int x = 0; x + largest <= width; x += largest) {
@@ -29,6 +33,9 @@ public final class SquarePool {
     }
 
     private int index(int size) {
+        if (size < smallest || size > largest || !BranchlessTables.isPowerOfTwo(size)) {
+            throw new IllegalArgumentException("Invalid square size " + size);
+        }
         return Integer.numberOfTrailingZeros(size) - Integer.numberOfTrailingZeros(smallest);
     }
 
@@ -53,7 +60,8 @@ public final class SquarePool {
         if (from == free.length) {
             return -1;
         }
-        long square = free[from].pollFirst();
+        long square = free[from].firstLong();
+        free[from].remove(square);
         for (; from > index; from--) {
             int half = smallest << from - 1, x = x(square), y = y(square);
             free[from - 1].add(at(x + half, y));
@@ -65,21 +73,21 @@ public final class SquarePool {
 
     /** Gives one back that {@link #take} gave. */
     public void give(long square, int size) {
-        for (int index = index(size); ; index++, size *= 2) {
-            int x = x(square) & -2 * size, y = y(square) & -2 * size;
-            long[] all = {at(x, y), at(x + size, y), at(x, y + size), at(x + size, y + size)};
-            boolean whole = size < largest;
-            for (long one : all) {
-                whole &= one == square || free[index].contains(one);
+        int i = index(size);
+        while (size < largest) {
+            // Flipping one coordinate bit finds a sibling in the same parent.
+            long row = (long) size << 32;
+            LongAVLTreeSet level = free[i];
+            if (!level.contains(square ^ size) || !level.contains(square ^ row) || !level.contains(square ^ row ^ size)) {
+                break;
             }
-            if (!whole) {
-                free[index].add(square);
-                return;
-            }
-            for (long one : all) {
-                free[index].remove(one);
-            }
-            square = all[0];
+            level.remove(square ^ size);
+            level.remove(square ^ row);
+            level.remove(square ^ row ^ size);
+            square &= ~(row | size);
+            size *= 2;
+            i++;
         }
+        free[i].add(square);
     }
 }

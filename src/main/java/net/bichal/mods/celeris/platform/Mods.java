@@ -4,7 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * What the loader knows: which mods are installed and what they are called, the game's version, and its folders. The same calls on
@@ -14,6 +16,10 @@ import java.util.Arrays;
 public final class Mods {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Celeris/Mods");
+
+    // While mixins load, a miss may still become a hit.
+    private static final Set<String> CLASSES = ConcurrentHashMap.newKeySet();
+    private static final Map<String, String> VERSIONS = new ConcurrentHashMap<>();
 
     private Mods() {
     }
@@ -48,9 +54,9 @@ public final class Mods {
     public static String nameOf(String id) {
         try {
             //? if fabric {
-            /*return net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id).orElseThrow().getMetadata().getName();
+            /*return net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id).map(c -> c.getMetadata().getName()).orElse(id);
             *///?} else
-            return net.neoforged.fml.ModList.get().getModContainerById(id).orElseThrow().getModInfo().getDisplayName();
+            return net.neoforged.fml.ModList.get().getModContainerById(id).map(c -> c.getModInfo().getDisplayName()).orElse(id);
         } catch (RuntimeException | LinkageError e) {
             return id;
         }
@@ -59,15 +65,40 @@ public final class Mods {
     /** The version of an installed mod, or an empty text. */
     public static String versionOf(String id) {
         try {
+            String cached = VERSIONS.get(id);
+            if (cached != null) {
+                return cached;
+            }
+            String version;
             //? if fabric {
-            /*return net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id).orElseThrow().getMetadata().getVersion().getFriendlyString();
+            /*version = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id)
+                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("");
             *///?} else
-            return net.neoforged.fml.loading.LoadingModList.get().getModFileById(id).getMods().get(0).getVersion().toString();
+            version = installedVersion(id);
+            if (!version.isEmpty()) {
+                VERSIONS.put(id, version);
+            }
+            return version;
         } catch (RuntimeException | LinkageError e) {
             LOGGER.debug("The version of '{}' is not known", id, e);
             return "";
         }
     }
+
+    //? if neoforge {
+    private static String installedVersion(String id) {
+        var list = net.neoforged.fml.loading.LoadingModList.get();
+        var file = list == null ? null : list.getModFileById(id);
+        if (file != null) {
+            for (var mod : file.getMods()) {
+                if (id.equals(mod.getModId())) {
+                    return mod.getVersion().toString();
+                }
+            }
+        }
+        return "";
+    }
+    //?}
 
     /** The version of Minecraft that is running, such as 1.21.4, or an empty text if the loader does not say. */
     public static String gameVersion() {
@@ -103,7 +134,10 @@ public final class Mods {
     /** Whether a class exists in what is running, without starting it: for what comes and goes between versions, and optional mods. */
     public static boolean hasClass(String name) {
         try {
-            Class.forName(name, false, Mods.class.getClassLoader());
+            if (!CLASSES.contains(name)) {
+                Class.forName(name, false, Mods.class.getClassLoader());
+                CLASSES.add(name);
+            }
             return true;
         } catch (ClassNotFoundException | LinkageError | RuntimeException e) { // the last on a server, for a class that only clients have
             return false;
@@ -112,18 +146,25 @@ public final class Mods {
 
     /** Which of two versions is later, by their numbers: 1.21.9 comes before 1.21.10. What follows them, as in 26.4-snapshot, does not count. */
     public static int compareVersions(String a, String b) {
-        int[] x = numbers(a), y = numbers(b);
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int order = Integer.compare(i < x.length ? x[i] : 0, i < y.length ? y[i] : 0);
-            if (order != 0) {
-                return order;
+        int i = 0, j = 0;
+        while (true) {
+            while (i < a.length() && a.charAt(i) == '.') i++;
+            while (j < b.length() && b.charAt(j) == '.') j++;
+            int x = end(a, i), y = end(b, j);
+            if (x == i && y == j) return 0;
+            while (i < x && a.charAt(i) == '0') i++;
+            while (j < y && b.charAt(j) == '0') j++;
+            int order = Integer.compare(x - i, y - j);
+            if (order != 0) return order;
+            while (i < x) {
+                order = Character.compare(a.charAt(i++), b.charAt(j++));
+                if (order != 0) return Integer.signum(order);
             }
         }
-        return 0;
     }
 
-    private static int[] numbers(String version) {
-        String plain = version.replaceFirst("[^0-9.].*", "");
-        return Arrays.stream(plain.split("\\.")).filter(part -> !part.isEmpty()).mapToInt(Integer::parseInt).toArray();
+    private static int end(String version, int from) {
+        while (from < version.length() && version.charAt(from) >= '0' && version.charAt(from) <= '9') from++;
+        return from;
     }
 }

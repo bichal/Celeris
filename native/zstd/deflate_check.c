@@ -62,6 +62,10 @@ int main(void) {
             if (JNI(nativeDecompressArray)(&env, NULL, d, packed, 100, m, out, 0, size) != size) return 7;
             if (memcmp(src, out, (size_t) size) != 0) return 8;
 
+            memset(out, 0, sizeof out);
+            if (JNI(nativeDecompressToAddress)(&env, NULL, d, packed, 100, m, ADDR(out), size) != size) return 13;
+            if (memcmp(src, out, (size_t) size) != 0) return 14;
+
             if (JNI(nativeCompress)(&env, NULL, c, ADDR(src), size, ADDR(packed), 4) != 0) return 9;
             if (size > 1 && JNI(nativeDecompressArray)(&env, NULL, d, packed, 100, m, out, 0, size - 1) != CELERIS_DEFLATE_NO_SPACE) return 10;
             if (JNI(nativeDecompressArray)(&env, NULL, d, packed, 100, m - 1, out, 0, size) >= 0) return 11; /* cut short */

@@ -25,7 +25,7 @@ final class PropertiesText {
             throw new IOException("malformed unicode escape: write a backslash twice", e);
         }
         Map<String, String> values = new HashMap<>();
-        properties.stringPropertyNames().forEach(key -> values.put(key, properties.getProperty(key).strip()));
+        properties.forEach((key, value) -> values.put((String) key, ((String) value).strip()));
         return values;
     }
 

@@ -14,24 +14,45 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
   than the window has use for, and it can be closed from any thread at any time.
 - `core.memory.SectionCoder`: codes the blocks and the light of chunk sections by what each block is next to, in native code. It also gives
   a hash of each section, so that one that was sent before need not be sent again.
+- `NativeDeflate.decompress` from a Java array to an address, `NetworkTopology.connectionBitsAt` and `neighborInDirection`, and
+  `MemoryBackend.copyView`. The last three have a default.
 
 ### Changed
 
 - Freeing memory of the FFM backend no longer stops every thread of the game for a moment: the last blocks are kept for the next
   allocations. With 60 threads it went from 45 µs to less than one, and `BufferCodec` takes a seventh of the time for 4 KB.
-
 - Signals spread in a quarter of the time: `NetworkTopologyImpl` keeps the neighbors of each node instead of looking them up at every
   step, and `DiscreteNodeStore` is an array. A lever turned on and off in a field of 4096 wires took 93 µs, and takes 22.
 - `SegmentedGraph` with a `PayloadMigrator` or a listener no longer compares every run it makes with all that it dropped: changing 900
   of 6400 nodes at once took 2 ms, and takes 0.7.
 - `MpscRingBuffer` keeps its slots in an array instead of the memory of a backend: an item takes 10 ns, and not 17 (19 with FFM).
   `LongRingDirtyQueue` and `AsyncResultQueue` gain from it.
+- `SegmentedGraph` keeps its segments by the topology's index instead of in maps. Building a network takes half the time and half the
+  memory, and cutting a run of 40,000 and joining it again 1.4 ms instead of 8.7.
+- `TransitSolver`: 200,000 items in short runs move in 2.8 ms a tick instead of 10.5, and wait in 7.5 instead of 40. Taking the first of
+  a long queue no longer moves all the others, `TransitMigrator` puts 12,000 items elsewhere in 2.2 ms instead of 64, and saved
+  networks load in half the time.
+- `AsyncResultQueue`: a sixth of the time between two threads that both work at it.
+- Physics: finding pairs takes from two fifths to half of the time, and a tenth in Java for 20 bodies. A step takes a fifth less in
+  Java, and 8% less in the native kernel's own benchmark. The results are the same to the last bit.
+- `StreamCompression` keeps its own direct memory for buffers on the heap: 0.8 µs less for each packet that is read.
+- `PacketDeflate` reads and writes packets on the heap in place.
+- zstd is used through JNI first and through FFM where that does not load, so that starting does not wait for FFM to link it.
 
 ### Fixed
 
 - The FFM binding of the physics kernel no longer keeps the garbage collector waiting until a call ends.
 - Up to Java 21, compressing or decompressing a large array with libdeflate kept the garbage collector out until it was done, and with it
   every thread that needed memory: up to 160 ms for 8 MB. Arrays of more than 32 KB are now worked on as a copy, which takes as long.
+- `LongRingDirtyQueue`: on ARM, marking a node that was marked already could leave the last change to it unseen until the next one.
+- `Failsafe`: a part that fails while it is turned on again stays off, and causes that name each other no longer hang the game.
+- One crash report that cannot be read no longer turns the parts on again that others had turned off, and reports of an earlier version
+  of the mod do not count for a new one. Those of Java itself are understood in both ways that it writes names.
+- `NativeLibraries` took Darwin for Windows, and gave two mods the same library if they called it the same.
+- `AtomicFiles` keeps a link whose file is not there yet. `RawMemory.free` can be called twice.
+- `EarlySettings`: a switch that is neither true nor false counts as its default.
+- `GlState` puts back what was turned on inside of it, and `GlProgram` says so if it is used after it was deleted.
+- A terrain or a batch that runs out of memory half way gives back what it had.
 
 ## [0.4.5] - 2026-12-29
 

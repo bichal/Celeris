@@ -170,6 +170,7 @@ void malformed_calls(const World& w) {
     negative.size_y = -2;
     CHECK(cp_step(ok.base, 16, &negative, 0, 16, CP_MODE_VANILLA) == -1, "negative window accepted");
     CHECK(cp_step(ok.base, 16, nullptr, 0, 16, CP_MODE_VANILLA) == -1, "null terrain accepted");
+    CHECK(cp_step(ok.base, 16, &w.t, 16, 8, CP_MODE_VANILLA) == -1, "reversed range accepted");
     CHECK(cp_step(ok.base, 20, &w.t, 0, 16, CP_MODE_VANILLA) == -1, "capacity 20 accepted");
     CHECK(cp_step(ok.base, 16, &w.t, 8, 16, CP_MODE_VANILLA) == -1, "unaligned chunk accepted");
 

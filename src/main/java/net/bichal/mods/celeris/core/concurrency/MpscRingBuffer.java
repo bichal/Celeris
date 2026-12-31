@@ -99,7 +99,6 @@ public final class MpscRingBuffer implements AutoCloseable {
                 ? BranchlessTables.alignUp(slotWithState, CACHE_LINE_BYTES / Long.BYTES)
                 : slotWithState;
         this.words = new long[Math.multiplyExact(slotStride, capacityPow2)];
-        Arrays.fill(words, -1L); // in every state word; payloads are don't-care
         this.writeReservation = new PaddedCursor();
         this.readCursor = new PaddedCursor();
         this.producerLimit = new PaddedCursor();
@@ -112,16 +111,12 @@ public final class MpscRingBuffer implements AutoCloseable {
     // a consumer's getStateAcquire) is the entire correctness argument for
     // this being lock-free rather than merely unsynchronized.
     private long getStateAcquire(long slotIndex) {
-        return (long) WORD.getAcquire(words(), stateAt(slotIndex));
+        return (long) WORD.getAcquire(words(), stateAt(slotIndex)) - 1;
     }
 
     private void setStateRelease(long slotIndex, long value) {
-        WORD.setRelease(words(), stateAt(slotIndex), value);
-    }
-
-    /** Lets producers have the slot again, once the read cursor has passed it. */
-    private void setFree(long slotIndex) {
-        words()[stateAt(slotIndex)] = -1L;
+        // Store ticket + 1. Zero is unpublished, and an old ticket never matches on the next lap.
+        WORD.setRelease(words(), stateAt(slotIndex), value + 1);
     }
 
     private long[] words() {
@@ -237,9 +232,8 @@ public final class MpscRingBuffer implements AutoCloseable {
      *         or {@code -1} if the ring was full
      */
     public long reserveSlot() {
-        // Acquire: the limit was computed from the consumer's released cursor, and
-        // this producer must also see the consumer's "slot free" (-1) state write
-        // before overwriting that slot (plain is enough on x86, not on ARM).
+        words(); // Fail before reserving a slot after close.
+        // Acquire the consumer's release before reusing its payload or side array.
         long limit = producerLimit.getAcquire();
         long ticket;
         do {
@@ -312,8 +306,7 @@ public final class MpscRingBuffer implements AutoCloseable {
     /** Releases the slot previously returned by peekIndexedNoPayload, advancing the read cursor. */
     public void releaseConsumedNoPayload() {
         long ticket = readCursor.getPlain();
-        long slotIndex = ticket & indexMask;
-        setFree(slotIndex);
+        words();
         readCursor.setRelease(ticket + 1L);
     }
 
@@ -433,7 +426,6 @@ public final class MpscRingBuffer implements AutoCloseable {
                     break;
                 }
                 dst[dstOffset + drained] = words()[payloadAt(slotIndex)];
-                setFree(slotIndex);
                 drained++;
             }
         } finally {
@@ -443,8 +435,7 @@ public final class MpscRingBuffer implements AutoCloseable {
     }
 
     /**
-     * Hands the slots of a batch back to the producers in one release. Batches call it even when one
-     * throws half way: a slot marked free that the cursor never passes would stop the consumer forever.
+     * Release the consumed prefix even when a copy or a callback throws.
      */
     private void commit(long firstTicket, int drained) {
         if (drained > 0) {
@@ -475,9 +466,10 @@ public final class MpscRingBuffer implements AutoCloseable {
                     break;
                 }
                 readPayload(dstBackend, dstHandle, dstOffset + (long) drained * slotStrideOut, slotIndex);
-                setFree(slotIndex);
                 drained++;
                 if (indexSink != null) {
+                    // Hide the consumed prefix from a peek inside the callback until commit.
+                    words()[stateAt(slotIndex)] = 0;
                     indexSink.accept(slotIndex);
                 }
             }

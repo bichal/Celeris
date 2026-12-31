@@ -53,4 +53,14 @@ class SquarePoolTest {
             }
         }
     }
+
+    @Test
+    void invalidSizesCannotLoopOrTakeAnotherSize() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> new SquarePool(16, 16, 1, 0));
+        SquarePool pool = new SquarePool(32, 16, 2, 16);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> pool.take(6));
+        assertEquals(0, pool.take(16));
+        assertEquals(16, pool.take(16));
+        assertEquals(-1, pool.take(2));
+    }
 }

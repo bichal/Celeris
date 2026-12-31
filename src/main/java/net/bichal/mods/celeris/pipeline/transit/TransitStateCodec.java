@@ -41,11 +41,13 @@ public final class TransitStateCodec implements SegmentStateCodec<TransitPayload
         TransitQueue first = reversed ? payload.backward() : payload.forward();
         TransitQueue second = reversed ? payload.forward() : payload.backward();
         // Decode both before touching the payload so a malformed record leaves it as it was.
-        Items firstItems = readItems(in);
-        Items secondItems = readItems(in);
+        int start = in.position();
+        validate(in);
+        validate(in);
+        in.position(start);
         float length = segment.length();
-        fill(first, firstItems, length);
-        fill(second, secondItems, length);
+        fill(first, in, length);
+        fill(second, in, length);
     }
 
     private static void writeQueue(TransitQueue q, ByteBuffer out) {
@@ -57,33 +59,28 @@ public final class TransitStateCodec implements SegmentStateCodec<TransitPayload
         }
     }
 
-    private record Items(float[] progress, float[] speed, int[] handle) {
-    }
-
-    private static Items readItems(ByteBuffer in) {
+    private static void validate(ByteBuffer in) {
         int count = in.getInt();
         if (count < 0 || count > MAX_ITEMS_PER_QUEUE || (long) count * ITEM_BYTES > in.remaining()) {
             throw new IllegalArgumentException("Bad item count " + count);
         }
-        Items items = new Items(new float[count], new float[count], new int[count]);
         for (int i = 0; i < count; i++) {
             float progress = in.getFloat();
             float speed = in.getFloat();
             if (!Float.isFinite(progress) || !Float.isFinite(speed)) {
                 throw new IllegalArgumentException("Non-finite item");
             }
-            items.progress[i] = progress;
-            items.speed[i] = speed;
-            items.handle[i] = in.getInt();
+            in.getInt();
         }
-        return items;
     }
 
-    private static void fill(TransitQueue queue, Items items, float length) {
+    private static void fill(TransitQueue queue, ByteBuffer in, float length) {
         queue.clear();
-        for (int i = 0; i < items.handle.length; i++) {
-            float progress = Math.min(Math.max(items.progress[i], 0f), length);
-            queue.insertSorted(items.handle[i], items.speed[i], progress);
+        for (int i = in.getInt(); i > 0; i--) {
+            float progress = Math.min(Math.max(in.getFloat(), 0f), length);
+            float speed = in.getFloat();
+            queue.addTail(in.getInt(), speed, progress);
         }
+        queue.sortByProgress();
     }
 }

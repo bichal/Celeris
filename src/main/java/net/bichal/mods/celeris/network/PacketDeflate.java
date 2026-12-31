@@ -35,6 +35,10 @@ public final class PacketDeflate {
             written = NativeDeflate.compress(in.memoryAddress() + in.readerIndex(), size,
                     out.memoryAddress() + out.writerIndex(), capacity, LEVEL);
             out.writerIndex(out.writerIndex() + written);
+        } else if (in.hasArray() && out.hasArray() && in.array() != out.array()) {
+            written = NativeDeflate.compress(in.array(), in.arrayOffset() + in.readerIndex(), size,
+                    out.array(), out.arrayOffset() + out.writerIndex(), capacity, LEVEL);
+            out.writerIndex(out.writerIndex() + written);
         } else {
             byte[] data = new byte[size], packed = new byte[capacity];
             in.getBytes(in.readerIndex(), data);
@@ -57,10 +61,14 @@ public final class PacketDeflate {
         }
         int packed = in.readableBytes();
         ByteBuf out = allocator.directBuffer(size, size);
-        int written = NativeDeflate.BAD_DATA;
+        boolean success = false;
         try {
+            int written;
             if (in.hasMemoryAddress() && out.hasMemoryAddress()) {
                 written = NativeDeflate.decompress(in.memoryAddress() + in.readerIndex(), packed,
+                        out.memoryAddress(), size);
+            } else if (in.hasArray() && out.hasMemoryAddress()) {
+                written = NativeDeflate.decompress(in.array(), in.arrayOffset() + in.readerIndex(), packed,
                         out.memoryAddress(), size);
             } else {
                 byte[] source = new byte[packed], data = new byte[size];
@@ -70,16 +78,18 @@ public final class PacketDeflate {
                     out.setBytes(0, data);
                 }
             }
-        } finally {
             if (written != size) {
+                return null;
+            }
+            out.writerIndex(size);
+            in.skipBytes(packed);
+            success = true;
+            return out;
+        } finally {
+            if (!success) {
                 out.release();
             }
         }
-        if (written != size) {
-            return null;
-        }
-        in.skipBytes(packed);
-        return out.writerIndex(size);
     }
 
     private static void writeVarInt(ByteBuf out, int value) {

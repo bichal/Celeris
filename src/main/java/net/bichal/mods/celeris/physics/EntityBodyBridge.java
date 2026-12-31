@@ -141,8 +141,11 @@ public final class EntityBodyBridge<E> implements AutoCloseable {
     public int tick(TerrainView terrain, int rules) {
         ticking = true;
         try {
-            for (int w = 0; w < dirty.length; w++) {
+            for (int w = 0; w < ((batch.size() + 63) >>> 6); w++) {
                 long bits = dirty[w];
+                if (bits == 0) {
+                    continue;
+                }
                 dirty[w] = 0;
                 while (bits != 0) {
                     int slot = (w << 6) + Long.numberOfTrailingZeros(bits);
@@ -189,7 +192,7 @@ public final class EntityBodyBridge<E> implements AutoCloseable {
     private void flushRemovals() {
         // Highest slot first: swap-remove only ever moves the current last
         // body, which is then never a pending slot we have yet to visit.
-        for (int w = pendingRemoval.length - 1; w >= 0; w--) {
+        for (int w = (batch.size() - 1) >> 6; w >= 0; w--) {
             long bits = pendingRemoval[w];
             pendingRemoval[w] = 0;
             while (bits != 0) {

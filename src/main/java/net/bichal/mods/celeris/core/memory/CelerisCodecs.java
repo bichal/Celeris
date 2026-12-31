@@ -16,10 +16,8 @@ import java.util.Arrays;
  *   <li>Compat mode forced, or a backend without raw addresses (heap):
  *       deflate.</li>
  *   <li>Otherwise native zstd through the first binding that loads and
- *       passes a round-trip self-test: FFM when the FFM backend is active
- *       (Java 25, or 21 with {@code --enable-preview}), then JNI, which needs
- *       no launch flag and so gives Java 21 players native zstd by default
- *       (on the Unsafe backend).</li>
+ *       passes a round-trip self-test. JNI loads without linking downcalls.
+ *       FFM is a fallback when the FFM backend is active.</li>
  *   <li>No binding works (no libzstd for this platform, or it fails to load):
  *       deflate, with the reasons logged once.</li>
  * </ol>
@@ -38,22 +36,15 @@ public final class CelerisCodecs {
     private static final String FFM_BINDING_CLASS = "net.bichal.mods.celeris.core.memory.ZstdFfmBinding";
     private static final int SELF_TEST_BYTES = 4096;
 
-    private static volatile CompressionCodec codec;
-
     private CelerisCodecs() {
     }
 
+    private static final class Local {
+        static final CompressionCodec INSTANCE = selectCodec();
+    }
+
     public static CompressionCodec compressionCodec() {
-        CompressionCodec existing = codec;
-        if (existing != null) {
-            return existing;
-        }
-        synchronized (CelerisCodecs.class) {
-            if (codec == null) {
-                codec = selectCodec();
-            }
-            return codec;
-        }
+        return Local.INSTANCE;
     }
 
     /**
@@ -84,15 +75,19 @@ public final class CelerisCodecs {
     private static CompressionCodec selectCodec() {
         if (CelerisRuntime.isCompatModeForced()) {
             LOGGER.info("Celeris compression codec: deflate (compat mode forced)");
-            return new DeflateCompressionCodec();
+            return wireCodec();
         }
         MemoryBackend backend = CelerisRuntime.backend();
         if (!backend.supportsRawAddress()) {
             LOGGER.info("Celeris compression codec: deflate ({} backend has no native addresses)", backend.name());
-            return new DeflateCompressionCodec();
+            return wireCodec();
         }
 
         LoadFailures failures = new LoadFailures();
+        CompressionCodec jni = tryBinding("JNI", () -> ZstdJniBinding.INSTANCE, backend, failures);
+        if (jni != null) {
+            return jni;
+        }
         if (CelerisRuntime.isFfmActive()) {
             CompressionCodec ffm = tryBinding("FFM", () -> (ZstdBinding) Class.forName(FFM_BINDING_CLASS)
                     .getDeclaredConstructor().newInstance(), backend, failures);
@@ -100,12 +95,8 @@ public final class CelerisCodecs {
                 return ffm;
             }
         }
-        CompressionCodec jni = tryBinding("JNI", () -> ZstdJniBinding.INSTANCE, backend, failures);
-        if (jni != null) {
-            return jni;
-        }
         LOGGER.warn("Celeris native zstd unavailable ({}) -- compression codec: deflate", failures);
-        return new DeflateCompressionCodec();
+        return wireCodec();
     }
 
     @FunctionalInterface

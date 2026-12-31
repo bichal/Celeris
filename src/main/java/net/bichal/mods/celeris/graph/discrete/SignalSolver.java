@@ -4,7 +4,6 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.bichal.mods.celeris.core.dirty.DirtyQueue;
 import net.bichal.mods.celeris.core.topology.NetworkTopology;
 
-import java.util.Arrays;
 
 /**
  * Brings the levels of a {@link DiscreteGraph} up to date after a change: each node that is not a source has the
@@ -22,7 +21,6 @@ import java.util.Arrays;
 public final class SignalSolver {
 
     private static final int LEVELS = 16;
-    private static final int NONE = -1;
 
     private final NetworkTopology topology;
     private final DiscreteNodeStore nodes;
@@ -36,7 +34,7 @@ public final class SignalSolver {
     /** While the listener hears of the pass. */
     private boolean reporting;
     private int touchedCount;
-    private int[] slotOf = new int[0];  // dense index -> place in touched, or NONE
+    private boolean[] seen = new boolean[0];
     private final IntArrayList dark = new IntArrayList();
     private final IntArrayList[] rising = new IntArrayList[LEVELS];
     private final int[] near = new int[NetworkTopology.MAX_NEIGHBORS];
@@ -69,11 +67,14 @@ public final class SignalSolver {
         if (reporting || dirtyQueue.isIdle()) {
             return 0;
         }
-        growSlots();
+        int capacity = topology.denseCapacity();
+        if (capacity > seen.length) {
+            seen = new boolean[Math.max(64, Integer.highestOneBit(capacity - 1) << 1)];
+        }
         touchedCount = 0;
         int seedCount = 0;
         for (int seed; seedCount < seeds.length && (seed = dirtyQueue.poll()) >= 0; ) {
-            if (seed < slotOf.length) { // else its node was removed, and with it all that it could have lit
+            if (seed < capacity) { // else its node was removed, and with it all that it could have lit
                 seeds[seedCount++] = seed;
             }
         }
@@ -149,14 +150,14 @@ public final class SignalSolver {
 
     /** Remembers the level a node had before this pass. False, with the node left for the next, if there is no room for another. */
     private boolean touch(int node, int level) {
-        if (slotOf[node] != NONE) {
+        if (seen[node]) {
             return true;
         }
         if (touchedCount == touched.length) {
             dirtyQueue.markDirty(node);
             return false;
         }
-        slotOf[node] = touchedCount;
+        seen[node] = true;
         levelBefore[touchedCount] = (byte) level;
         touched[touchedCount++] = node;
         return true;
@@ -166,7 +167,7 @@ public final class SignalSolver {
         int changed = 0;
         for (int i = 0; i < touchedCount; i++) {
             int node = touched[i], before = levelBefore[i], after = nodes.signalLevel(node);
-            slotOf[node] = NONE;
+            seen[node] = false;
             if (before != after) { // kept until all are known: a listener may change the levels of others
                 touched[changed] = node;
                 levelBefore[changed] = (byte) before;
@@ -184,13 +185,5 @@ public final class SignalSolver {
             }
         }
         return changed;
-    }
-
-    private void growSlots() {
-        int need = topology.denseCapacity(), had = slotOf.length;
-        if (need > had) {
-            slotOf = Arrays.copyOf(slotOf, Math.max(64, Integer.highestOneBit(need - 1) << 1));
-            Arrays.fill(slotOf, had, slotOf.length, NONE);
-        }
     }
 }

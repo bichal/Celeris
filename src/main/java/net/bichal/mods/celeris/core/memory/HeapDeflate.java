@@ -39,8 +39,7 @@ public final class HeapDeflate {
     @SuppressWarnings("MathClampMigration")
     public static int deflateLevel(int zstdLevel) {
         int clamped = Math.max(1, Math.min(22, zstdLevel));
-        int mapped = (int) Math.round(clamped / 22.0 * Deflater.BEST_COMPRESSION);
-        return Math.max(Deflater.BEST_SPEED, Math.min(Deflater.BEST_COMPRESSION, mapped));
+        return Math.max(Deflater.BEST_SPEED, (clamped * Deflater.BEST_COMPRESSION + 11) / 22);
     }
 
     /**
@@ -103,7 +102,7 @@ public final class HeapDeflate {
             // The JDK says what is wrong with it: truncated, too long or malformed.
         }
         State state = STATE.get();
-        Inflater inflater = state.inflater;
+        Inflater inflater = state.inflater();
         try {
             inflater.setInput(src);
             int written = inflateAll(state, ByteBuffer.wrap(dst));
@@ -122,7 +121,7 @@ public final class HeapDeflate {
      * @throws IllegalStateException if it is malformed or truncated, or there is no room for it
      */
     static int inflateAll(State state, ByteBuffer out) {
-        Inflater inflater = state.inflater;
+        Inflater inflater = state.inflater();
         int from = out.position();
         try {
             while (!inflater.finished() && out.hasRemaining()) {
@@ -151,7 +150,7 @@ public final class HeapDeflate {
     /** Per-thread deflate state. Not thread-safe; only ever reached through {@link #STATE}. */
     static final class State {
         private final Deflater[] deflaters = new Deflater[Deflater.BEST_COMPRESSION + 1];
-        final Inflater inflater = new Inflater();
+        private Inflater inflater;
         final byte[] probe = new byte[1];
         private byte[] in = new byte[0];
         private byte[] out = new byte[0];
@@ -166,26 +165,29 @@ public final class HeapDeflate {
             return d;
         }
 
+        Inflater inflater() {
+            if (inflater == null) {
+                inflater = new Inflater();
+            }
+            return inflater;
+        }
+
         byte[] in(int size) {
-            if (in.length >= size) {
-                return in;
+            if (size > MAX_RETAINED_SCRATCH) {
+                return new byte[size];
             }
-            byte[] grown = new byte[size];
-            if (size <= MAX_RETAINED_SCRATCH) {
-                in = grown;
-            }
-            return grown;
+            return in = ensure(in, size);
         }
 
         byte[] out(int size) {
-            if (out.length >= size) {
-                return out;
+            if (size > MAX_RETAINED_SCRATCH) {
+                return new byte[size];
             }
-            byte[] grown = new byte[size];
-            if (size <= MAX_RETAINED_SCRATCH) {
-                out = grown;
-            }
-            return grown;
+            return out = ensure(out, size);
+        }
+
+        private static byte[] ensure(byte[] bytes, int size) {
+            return bytes.length >= size ? bytes : new byte[Integer.highestOneBit(Math.max(1, size - 1)) << 1];
         }
     }
 }

@@ -25,8 +25,7 @@ public final class NetworkTopologyImpl implements NetworkTopology {
 
     private final Long2IntOpenHashMap denseIndexById = new Long2IntOpenHashMap();
     private long[] idByDenseIndex = new long[64];
-    private int[] connectionMaskByDenseIndex = new int[64];
-    private boolean[] liveByDenseIndex = new boolean[64];
+    private byte[] connectionMaskByDenseIndex = new byte[64];
     /** Six for each node, by direction: the dense index of the neighbor that it is joined to there, plus one; or 0. */
     private int[] neighbors = new int[64 * NetworkTopology.MAX_NEIGHBORS];
 
@@ -41,42 +40,35 @@ public final class NetworkTopologyImpl implements NetworkTopology {
     public void addNode(NodeId id, ConnectionMask connections) {
         int existing = denseIndexById.get(id.raw());
         if (existing >= 0) {
-            updateConnections(id, connections);
+            if (connectionMaskByDenseIndex[existing] != connections.bits()) {
+                connectionMaskByDenseIndex[existing] = (byte) connections.bits();
+                join(existing);
+            }
             return;
         }
         int idx = allocateIndex();
         denseIndexById.put(id.raw(), idx);
         idByDenseIndex[idx] = id.raw();
-        connectionMaskByDenseIndex[idx] = connections.bits();
-        liveByDenseIndex[idx] = true;
+        connectionMaskByDenseIndex[idx] = (byte) connections.bits();
         join(idx);
     }
 
     @Override
     public void removeNode(NodeId id) {
-        int idx = denseIndexById.get(id.raw());
+        int idx = denseIndexById.remove(id.raw());
         if (idx < 0) {
             return;
         }
-        denseIndexById.remove(id.raw());
         connectionMaskByDenseIndex[idx] = 0;
         join(idx);
         idByDenseIndex[idx] = 0L;
-        liveByDenseIndex[idx] = false;
+        connectionMaskByDenseIndex[idx] = -1;
         freeIndices.add(idx);
     }
 
     @Override
     public void updateConnections(NodeId id, ConnectionMask connections) {
-        int idx = denseIndexById.get(id.raw());
-        if (idx < 0) {
-            addNode(id, connections);
-            return;
-        }
-        if (connectionMaskByDenseIndex[idx] != connections.bits()) {
-            connectionMaskByDenseIndex[idx] = connections.bits();
-            join(idx);
-        }
+        addNode(id, connections);
     }
 
     /** Joins the node to those next to it, where both want to, and parts it from the others. */
@@ -105,7 +97,7 @@ public final class NetworkTopologyImpl implements NetworkTopology {
 
     @Override
     public NodeId nodeIdAt(int denseIndex) {
-        if (denseIndex < 0 || denseIndex >= nextFreshIndex || !liveByDenseIndex[denseIndex]) {
+        if (denseIndex < 0 || denseIndex >= nextFreshIndex || connectionMaskByDenseIndex[denseIndex] < 0) {
             return null;
         }
         return new NodeId(idByDenseIndex[denseIndex]);
@@ -118,6 +110,16 @@ public final class NetworkTopologyImpl implements NetworkTopology {
             return ConnectionMask.NONE;
         }
         return ConnectionMask.of(connectionMaskByDenseIndex[idx]);
+    }
+
+    @Override
+    public int connectionBitsAt(int index) {
+        return index < 0 || index >= nextFreshIndex ? 0 : Math.max(0, connectionMaskByDenseIndex[index]);
+    }
+
+    @Override
+    public int neighborInDirection(int index, int direction) {
+        return index < 0 || index >= nextFreshIndex ? -1 : neighbors[index * MAX_NEIGHBORS + direction] - 1;
     }
 
     @Override
@@ -161,7 +163,6 @@ public final class NetworkTopologyImpl implements NetworkTopology {
         int newCapacity = Integer.highestOneBit(required - 1) << 1;
         idByDenseIndex = Arrays.copyOf(idByDenseIndex, newCapacity);
         connectionMaskByDenseIndex = Arrays.copyOf(connectionMaskByDenseIndex, newCapacity);
-        liveByDenseIndex = Arrays.copyOf(liveByDenseIndex, newCapacity);
         neighbors = Arrays.copyOf(neighbors, Math.multiplyExact(newCapacity, NetworkTopology.MAX_NEIGHBORS));
     }
 }

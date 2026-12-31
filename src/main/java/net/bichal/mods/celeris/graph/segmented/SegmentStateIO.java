@@ -52,7 +52,7 @@ public final class SegmentStateIO {
 
     /** The segments passing {@code filter} (null = all), in index order. */
     private static <T> java.util.List<GraphSegment<T>> select(SegmentedGraph<T> graph, Predicate<GraphSegment<T>> filter) {
-        java.util.List<GraphSegment<T>> chosen = new java.util.ArrayList<>();
+        java.util.List<GraphSegment<T>> chosen = new java.util.ArrayList<>(filter == null ? graph.segmentCount() : 10);
         for (int i = 0, n = graph.segmentCount(); i < n; i++) {
             GraphSegment<T> s = graph.segmentByIndex(i);
             if (filter == null || filter.test(s)) {
@@ -65,8 +65,11 @@ public final class SegmentStateIO {
     /** Bytes {@link #write} may use for the segments passing {@code filter} (null = all). */
     public static <T> int maxBytes(SegmentedGraph<T> graph, SegmentStateCodec<T> codec, Predicate<GraphSegment<T>> filter) {
         long total = HEADER_BYTES;
-        for (GraphSegment<T> s : select(graph, filter)) {
-            total += RECORD_FIXED_BYTES + codec.maxSize(s);
+        for (int i = 0, n = graph.segmentCount(); i < n; i++) {
+            GraphSegment<T> s = graph.segmentByIndex(i);
+            if (filter == null || filter.test(s)) {
+                total += (long) RECORD_FIXED_BYTES + codec.maxSize(s);
+            }
         }
         if (total > Integer.MAX_VALUE) {
             throw new IllegalStateException("State too large for one buffer");

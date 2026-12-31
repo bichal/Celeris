@@ -88,10 +88,6 @@ public final class StreamCompression {
         static final boolean AVAILABLE = probe();
     }
 
-    private static final class Cleaning {
-        static final Cleaner CLEANER = Cleaner.create();
-    }
-
     /** Whether this computer can read and write a format. */
     public static boolean isAvailable(Format format) {
         Objects.requireNonNull(format, "format");
@@ -112,7 +108,7 @@ public final class StreamCompression {
             return new JdkCompressor(HeapDeflate.deflateLevel(level));
         }
         requireZstd();
-        return new ZstdStream(true, ZstdStreamJniBinding.nativeCreateCompressor(level, windowLog));
+        return new ZstdStream(level, windowLog);
     }
 
     /** @param maxWindowLog the largest window accepted: a stream with a larger one is refused before memory is reserved for it */
@@ -123,7 +119,7 @@ public final class StreamCompression {
             return new JdkDecompressor();
         }
         requireZstd();
-        return new ZstdStream(false, ZstdStreamJniBinding.nativeCreateDecompressor(maxWindowLog));
+        return new ZstdStream(0, maxWindowLog);
     }
 
     private static void checkWindow(int windowLog) {
@@ -152,13 +148,15 @@ public final class StreamCompression {
         if (CelerisRuntime.isCompatModeForced()) {
             return false;
         }
-        try (var out = new ZstdStream(true, ZstdStreamJniBinding.nativeCreateCompressor(3, 17));
-             var in = new ZstdStream(false, ZstdStreamJniBinding.nativeCreateDecompressor(17))) {
+        try (var out = new ZstdStream(3, 17);
+             var in = new ZstdStream(0, 17)) {
+            ByteBuffer sample = ByteBuffer.allocateDirect(4096), packed = ByteBuffer.allocateDirect(8192), back = ByteBuffer.allocateDirect(4096 + 1);
+            for (int i = 0; i < sample.capacity(); i++) {
+                sample.put(i, (byte) (i * 7 % 61));
+            }
             for (int piece = 0; piece < 2; piece++) {
-                ByteBuffer sample = ByteBuffer.allocateDirect(4096), packed = ByteBuffer.allocateDirect(8192), back = ByteBuffer.allocateDirect(4096 + 1);
-                for (int i = 0; i < sample.capacity(); i++) {
-                    sample.put(i, (byte) (i * 7 % 61));
-                }
+                packed.clear();
+                back.clear();
                 if (!out.compress(sample, packed) || !in.decompress(packed.flip(), back) || !back.flip().equals(sample.rewind())) {
                     throw new IllegalStateException("round trip mismatch");
                 }
@@ -179,16 +177,19 @@ public final class StreamCompression {
             long context;
             boolean failed;
             boolean pendingOut;
+            ByteBuffer input, output;
 
-            State(boolean compresses, long context) {
-                this.compresses = compresses;
-                this.context = context;
+            State(int level, int windowLog) {
+                compresses = level != 0;
+                context = compresses ? ZstdStreamJniBinding.nativeCreateCompressor(level, windowLog)
+                        : ZstdStreamJniBinding.nativeCreateDecompressor(windowLog);
             }
 
             @Override
             public synchronized void run() {
                 long last = context;
                 context = 0L;
+                input = output = null;
                 if (last == 0L) {
                     return;
                 }
@@ -203,13 +204,13 @@ public final class StreamCompression {
         private final State state;
         private final Cleaner.Cleanable cleanable;
 
-        ZstdStream(boolean compresses, long context) {
-            if (context == 0L) {
+        ZstdStream(int level, int windowLog) {
+            state = new State(level, windowLog);
+            if (state.context == 0L) {
                 throw new OutOfMemoryError("Celeris: no native memory for a zstd stream");
             }
-            this.state = new State(compresses, context);
             try {
-                this.cleanable = Cleaning.CLEANER.register(this, state);
+                this.cleanable = ZstdLibrary.register(this, state);
             } catch (Throwable t) {
                 state.run();
                 throw t;
@@ -276,20 +277,25 @@ public final class StreamCompression {
             return all;
         }
 
-        /** Native code only reaches direct memory; bounded bounce buffers avoid OOM on large heap buffers. */
+        private static ByteBuffer scratch(ByteBuffer old, int size) {
+            int need = Math.min(size, BOUNCE_LIMIT);
+            if (old != null && old.capacity() >= need) {
+                return old;
+            }
+            return ByteBuffer.allocateDirect(Integer.highestOneBit(Math.max(255, need - 1)) << 1);
+        }
+
+        /** Keep only our own direct buffers. Callers can change buffers on every retry. */
         private boolean copied(long stream, ByteBuffer src, ByteBuffer dst) {
             int origSrcPos = src.position(), origDstPos = dst.position();
-            ByteBuffer from = src.isDirect() ? src : ByteBuffer.allocateDirect(Math.min(src.remaining(), BOUNCE_LIMIT)).limit(0);
-            ByteBuffer to = dst.isDirect() ? dst : ByteBuffer.allocateDirect(Math.min(dst.remaining(), BOUNCE_LIMIT));
+            ByteBuffer from = src.isDirect() ? src : (state.input = scratch(state.input, src.remaining())).clear().limit(0);
+            ByteBuffer to = dst.isDirect() ? dst : (state.output = scratch(state.output, dst.remaining()));
             try {
                 boolean all;
                 do {
                     if (from != src && !from.hasRemaining() && src.hasRemaining()) {
                         int take = Math.min(src.remaining(), from.capacity());
-                        from.clear().limit(take);
-                        ByteBuffer slice = src.duplicate();
-                        slice.limit(slice.position() + take);
-                        from.put(slice).flip();
+                        from.clear().limit(take).put(0, src, src.position(), take);
                         src.position(src.position() + take);
                     }
                     if (to != dst) {
@@ -324,9 +330,11 @@ public final class StreamCompression {
             try {
                 synchronized (state) {
                     long stream = open();
-                    return state.compresses
+                    long bytes = state.compresses
                             ? ZstdStreamJniBinding.nativeCompressorSize(stream)
                             : ZstdStreamJniBinding.nativeDecompressorSize(stream);
+                    return bytes + (state.input == null ? 0 : state.input.capacity())
+                            + (state.output == null ? 0 : state.output.capacity());
                 }
             } finally {
                 Reference.reachabilityFence(this);
@@ -446,7 +454,9 @@ public final class StreamCompression {
             inflater.setInput(src);
             try {
                 while (dst.hasRemaining()) {
-                    if (inflater.inflate(dst) == 0 && dst.hasRemaining()) {
+                    // With room left, zlib has drained its output. No empty probe call is needed.
+                    int written = inflater.inflate(dst);
+                    if (dst.hasRemaining() && (written == 0 || !src.hasRemaining())) {
                         if (src.hasRemaining() || inflater.finished() || inflater.needsDictionary()) {
                             failed = true;
                             src.position(origSrcPos);

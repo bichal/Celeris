@@ -12,18 +12,7 @@ import static net.bichal.mods.celeris.util.RawMemory.UNSAFE;
  * access throws once closed instead of touching freed memory.
  */
 @SuppressWarnings("removal")
-final class JniTerrain extends AbstractTerrain {
-
-    // struct cp_terrain on the 64-bit targets Celeris ships natives for: three pointers, then six int32.
-    private static final long H_DIRECTORY = 0;
-    private static final long H_PAGES = 8;
-    private static final long H_FRICTION = 16;
-    private static final long H_ORIGIN_X = 24;
-    private static final long H_SIZE_X = 36;
-
-    // The header, the friction table and the directory share one block, each on its own cache lines.
-    private static final long FRICTION = 64;
-    private static final long DIRECTORY = FRICTION + 256L * Float.BYTES;
+final class JniTerrain extends NativeTerrain {
 
     private final RawMemory tables;
     private RawMemory pages;
@@ -32,17 +21,10 @@ final class JniTerrain extends AbstractTerrain {
     JniTerrain(int sizeX, int sizeY, int sizeZ) {
         super(sizeX, sizeY, sizeZ);
         tables = RawMemory.allocate(DIRECTORY + (long) sections * Integer.BYTES, 64);
-        clearDirectory();
-        for (int c = 0; c < 256; c++) {
-            setFrictionAt(c, DEFAULT_FRICTION);
-        }
-        UNSAFE.putLong(header() + H_DIRECTORY, tables.address + DIRECTORY);
-        UNSAFE.putLong(header() + H_FRICTION, tables.address + FRICTION);
-        UNSAFE.putInt(header() + H_SIZE_X, sizeX);
-        UNSAFE.putInt(header() + H_SIZE_X + 4, sizeY);
-        UNSAFE.putInt(header() + H_SIZE_X + 8, sizeZ);
         try {
-            initPages();
+            UNSAFE.putLong(header() + H_DIRECTORY, tables.address + DIRECTORY);
+            UNSAFE.putLong(header() + H_FRICTION, tables.address + FRICTION);
+            initTables();
         } catch (Throwable t) {
             tables.free();
             throw t;
@@ -120,8 +102,7 @@ final class JniTerrain extends AbstractTerrain {
 
     @Override
     void resizePages(int oldCapacity, int newCapacity) {
-        // +64: the kernels never read past a page, but keep a cache line of slack anyway.
-        RawMemory grown = RawMemory.allocate((long) newCapacity * PAGE + 64, 64);
+        RawMemory grown = RawMemory.allocate((long) newCapacity * PAGE, 64);
         if (pages != null) {
             UNSAFE.copyMemory(pages.address, grown.address, (long) oldCapacity * PAGE);
             pages.free();
@@ -131,10 +112,8 @@ final class JniTerrain extends AbstractTerrain {
     }
 
     @Override
-    void originChanged() {
-        UNSAFE.putInt(header() + H_ORIGIN_X, originX);
-        UNSAFE.putInt(header() + H_ORIGIN_X + 4, originY);
-        UNSAFE.putInt(header() + H_ORIGIN_X + 8, originZ);
+    void headerInt(long offset, int value) {
+        UNSAFE.putInt(header() + offset, value);
     }
 
     @Override

@@ -16,6 +16,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Unpacks the native libraries bundled in the jar of Celeris, or of a mod that
@@ -34,7 +35,18 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class NativeLibraries {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Celeris/Natives");
-    private static final ConcurrentHashMap<String, Path> EXTRACTED = new ConcurrentHashMap<>();
+    // Two mod loaders can resolve the same resource name to different bytes.
+    private static final ClassValue<ConcurrentHashMap<String, Library>> EXTRACTED = new ClassValue<>() {
+        @Override
+        protected ConcurrentHashMap<String, Library> computeValue(Class<?> owner) {
+            return new ConcurrentHashMap<>();
+        }
+    };
+
+    private static final class Library {
+        final ReentrantLock loading = new ReentrantLock();
+        volatile Path path;
+    }
 
     private NativeLibraries() {
     }
@@ -63,11 +75,12 @@ public final class NativeLibraries {
     }
 
     public static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("win");
     }
 
     public static boolean isMac() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        return os.contains("mac") || os.equals("darwin");
     }
 
     /** Whether this JVM runs on Android: a Linux kernel with Android's own userland. */
@@ -84,13 +97,30 @@ public final class NativeLibraries {
      * @throws UncheckedIOException if it cannot be written anywhere
      */
     public static Path extract(Class<?> owner, String fileName) {
+        var cache = EXTRACTED.get(owner);
+        Library library = cache.computeIfAbsent(fileName, key -> new Library());
+        Path path = library.path;
+        if (path != null) return path;
+        library.loading.lock();
+        try {
+            if (library.path == null) library.path = unpack(owner, fileName);
+            return library.path;
+        } catch (RuntimeException | Error failure) {
+            cache.remove(fileName, library);
+            throw failure;
+        } finally {
+            library.loading.unlock();
+        }
+    }
+
+    private static Path unpack(Class<?> owner, String fileName) {
         String platform = platform();
         if (platform == null) {
             throw new IllegalStateException("no native libraries for " + System.getProperty("os.name") + " on "
                     + System.getProperty("os.arch") + (isAndroid() ? " (Android)" : ""));
         }
         String resource = "natives/" + platform + "/" + fileName;
-        return EXTRACTED.computeIfAbsent(resource, r -> extract(owner, r, fileName, cacheRoots()));
+        return extract(owner, resource, fileName, cacheRoots());
     }
 
     /** Extraction itself, with the cache roots passed in (tests use a temporary one). */
@@ -109,8 +139,8 @@ public final class NativeLibraries {
             Path dir = Files.createTempDirectory("celeris-natives-");
             dir.toFile().deleteOnExit();
             Path target = dir.resolve(fileName);
-            Files.write(target, bytes);
             target.toFile().deleteOnExit();
+            Files.write(target, bytes);
             LOGGER.debug("Native cache unavailable ({}), using {}", failure, target);
             return target;
         } catch (IOException e) {
@@ -123,6 +153,9 @@ public final class NativeLibraries {
 
     private static Path materialize(Path dir, String fileName, byte[] bytes) throws IOException {
         Path target = dir.resolve(fileName);
+        if (Files.isSymbolicLink(target)) {
+            throw new IOException("Linked native cache file: " + target);
+        }
         if (matches(target, bytes)) {
             return target;
         }
@@ -144,9 +177,20 @@ public final class NativeLibraries {
 
     private static boolean matches(Path file, byte[] expected) {
         try {
-            return Files.isRegularFile(file)
-                    && Files.size(file) == expected.length
-                    && Arrays.equals(Files.readAllBytes(file), expected);
+            if (!Files.isRegularFile(file) || Files.size(file) != expected.length) {
+                return false;
+            }
+            try (InputStream in = Files.newInputStream(file)) {
+                byte[] block = new byte[Math.min(expected.length, 64 << 10)];
+                for (int at = 0; at < expected.length; ) {
+                    int n = Math.min(expected.length - at, block.length);
+                    if (in.readNBytes(block, 0, n) != n || !Arrays.equals(expected, at, at + n, block, 0, n)) {
+                        return false;
+                    }
+                    at += n;
+                }
+                return in.read() == -1;
+            }
         } catch (IOException e) {
             return false;
         }

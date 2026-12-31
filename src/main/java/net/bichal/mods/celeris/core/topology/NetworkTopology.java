@@ -37,6 +37,22 @@ public interface NetworkTopology {
      */
     int neighborDenseIndices(int denseIndex, int[] out);
 
+    /** Connection bits at a live index, or zero for a missing node. */
+    default int connectionBitsAt(int index) {
+        NodeId id = nodeIdAt(index);
+        return id == null ? 0 : connectionsOf(id).bits();
+    }
+
+    /** Reciprocal neighbor in one direction, or -1. */
+    default int neighborInDirection(int index, int direction) {
+        NodeId id = nodeIdAt(index);
+        if (id == null || !connectionsOf(id).has(direction)) {
+            return -1;
+        }
+        NodeId other = id.step(direction);
+        return connectionsOf(other).has(direction ^ 1) ? denseIndexOf(other) : -1;
+    }
+
     /** Upper bound on neighbors per node (six cardinal directions). */
     int MAX_NEIGHBORS = 6;
 
