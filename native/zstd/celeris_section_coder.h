@@ -6,14 +6,14 @@
  * Same rules as celeris_zstd_jni.h: no jni.h. Arrays are copied through the JNIEnv function table, by the indices that the
  * JNI specification fixes, and are never pinned, so the garbage collector does not wait for this.
  *
- * Bound by net.bichal.mods.celeris.core.memory.SectionCoder.
+ * Bound by net.bichal.mods.celeris.core.memory.SectionCoderJniBinding.
  */
 #ifndef CELERIS_SECTION_CODER_H
 #define CELERIS_SECTION_CODER_H
 
 #include "celeris_zstd_jni.h"
 
-#define CELERIS_SECTION_JNI(name) Java_net_bichal_mods_celeris_core_memory_SectionCoder_##name
+#define CELERIS_SECTION_JNI(name) Java_net_bichal_mods_celeris_core_memory_SectionCoderJniBinding_##name
 
 #ifdef __cplusplus
 extern "C" {

@@ -47,7 +47,7 @@ public final class SectionCoder implements AutoCloseable {
             long last = coder;
             coder = 0;
             if (last != 0) {
-                nativeFree(last);
+                SectionCoderJniBinding.nativeFree(last);
             }
         }
 
@@ -77,7 +77,7 @@ public final class SectionCoder implements AutoCloseable {
 
     private SectionCoder() {
         cleanable = Cleaning.CLEANER.register(this, state);
-        state.coder = nativeCreate(Cleaning.RANDOM.nextLong());
+        state.coder = SectionCoderJniBinding.nativeCreate(Cleaning.RANDOM.nextLong());
         if (state.coder == 0) {
             throw new OutOfMemoryError("Celeris: no native memory for a section coder");
         }
@@ -89,7 +89,6 @@ public final class SectionCoder implements AutoCloseable {
             return false;
         }
         try {
-            System.load(ZstdLibrary.path().toAbsolutePath().toString());
             try (SectionCoder there = new SectionCoder(); SectionCoder here = new SectionCoder()) {
                 char[] palette = {3, 9, 4}, world = new char[LAYER + SECTION], back = new char[LAYER + SECTION];
                 for (int i = 0; i < SECTION; i++) {
@@ -117,7 +116,7 @@ public final class SectionCoder implements AutoCloseable {
     /** Begins to write. */
     public void start() {
         synchronized (state) {
-            nativeStart(state.open());
+            SectionCoderJniBinding.nativeStart(state.open());
         }
         Reference.reachabilityFence(this);
     }
@@ -126,7 +125,7 @@ public final class SectionCoder implements AutoCloseable {
     public void open(byte[] in, int from, int size) {
         Objects.checkFromIndexSize(from, size, in.length);
         synchronized (state) {
-            if (nativeOpen(state.open(), in, from, size) != 0) {
+            if (SectionCoderJniBinding.nativeOpen(state.open(), in, from, size) != 0) {
                 throw new IllegalStateException("Celeris: " + size + " bytes could not be taken in");
             }
         }
@@ -140,12 +139,12 @@ public final class SectionCoder implements AutoCloseable {
         }
         try {
             synchronized (state) {
-                int size = nativeFinish(state.open());
+                int size = SectionCoderJniBinding.nativeFinish(state.open());
                 if (size < 0) {
                     throw new OutOfMemoryError("Celeris: no native memory for coded sections");
                 }
                 byte[] all = new byte[Math.addExact(before, size)];
-                nativeTake(state.coder, all, before);
+                SectionCoderJniBinding.nativeTake(state.coder, all, before);
                 return all;
             }
         } finally {
@@ -163,7 +162,7 @@ public final class SectionCoder implements AutoCloseable {
         Objects.checkIndex(context, 16);
         try {
             synchronized (state) {
-                return nativeFlag(state.open(), write ? 1 : 0, context, value ? 1 : 0) != 0;
+                return SectionCoderJniBinding.nativeFlag(state.open(), write ? 1 : 0, context, value ? 1 : 0) != 0;
             }
         } finally {
             Reference.reachabilityFence(this);
@@ -177,7 +176,7 @@ public final class SectionCoder implements AutoCloseable {
         }
         try {
             synchronized (state) {
-                return nativeNumber(state.open(), write ? 1 : 0, bits, value);
+                return SectionCoderJniBinding.nativeNumber(state.open(), write ? 1 : 0, bits, value);
             }
         } finally {
             Reference.reachabilityFence(this);
@@ -198,7 +197,7 @@ public final class SectionCoder implements AutoCloseable {
         checkBits(bits, size);
         int each = 64 / bits;
         Objects.checkFromIndexSize(at, (SECTION + each - 1) / each * 8, in.length);
-        return nativeUnpack(in, at, bits, size, world, from) == 0;
+        return SectionCoderJniBinding.nativeUnpack(in, at, bits, size, world, from) == 0;
     }
 
     private static void checkBits(int bits, int size) {
@@ -227,7 +226,7 @@ public final class SectionCoder implements AutoCloseable {
         Objects.checkFromIndexSize(0, size, counts.length);
         try {
             synchronized (state) {
-                long hash = nativeTakeBlocks(state.open(), world, from, palette, size, counts);
+                long hash = SectionCoderJniBinding.nativeTakeBlocks(state.open(), world, from, palette, size, counts);
                 if (hash == 0) {
                     throw new IllegalArgumentException("a block that is not in the palette");
                 }
@@ -242,7 +241,7 @@ public final class SectionCoder implements AutoCloseable {
     public void writeBlocks(char[] palette, int size) {
         checkPalette(palette, size);
         synchronized (state) {
-            if (nativeWriteBlocks(state.open(), palette, size) != 0) {
+            if (SectionCoderJniBinding.nativeWriteBlocks(state.open(), palette, size) != 0) {
                 throw new IllegalStateException("Celeris: blocks could not be coded");
             }
         }
@@ -264,7 +263,7 @@ public final class SectionCoder implements AutoCloseable {
         Objects.checkFromIndexSize(at, (SECTION + each - 1) / each * 8, out.length);
         try {
             synchronized (state) {
-                return nativeReadBlocks(state.open(), world, from, palette, size, counts, bits, out, at) == 0;
+                return SectionCoderJniBinding.nativeReadBlocks(state.open(), world, from, palette, size, counts, bits, out, at) == 0;
             }
         } finally {
             Reference.reachabilityFence(this);
@@ -285,7 +284,7 @@ public final class SectionCoder implements AutoCloseable {
     /** Below the next section of light it is dark. */
     public void ground() {
         synchronized (state) {
-            nativeGround(state.open());
+            SectionCoderJniBinding.nativeGround(state.open());
         }
         Reference.reachabilityFence(this);
     }
@@ -300,7 +299,7 @@ public final class SectionCoder implements AutoCloseable {
         Objects.checkFromIndexSize(at, LIGHT, light.length);
         try {
             synchronized (state) {
-                return nativeTakeLight(state.open(), light, at);
+                return SectionCoderJniBinding.nativeTakeLight(state.open(), light, at);
             }
         } finally {
             Reference.reachabilityFence(this);
@@ -316,7 +315,7 @@ public final class SectionCoder implements AutoCloseable {
     public void writeLight(boolean sky, char[] world, int from) {
         checkLight(world, from);
         synchronized (state) {
-            if (nativeWriteLight(state.open(), sky ? 1 : 0, world, from) != 0) {
+            if (SectionCoderJniBinding.nativeWriteLight(state.open(), sky ? 1 : 0, world, from) != 0) {
                 throw new IllegalStateException("Celeris: light could not be coded");
             }
         }
@@ -326,7 +325,7 @@ public final class SectionCoder implements AutoCloseable {
     /** Goes past the light that {@link #takeLight} has taken, on both ends, where the other end knows it already. */
     public void passLight() {
         synchronized (state) {
-            nativePassLight(state.open());
+            SectionCoderJniBinding.nativePassLight(state.open());
         }
         Reference.reachabilityFence(this);
     }
@@ -336,7 +335,7 @@ public final class SectionCoder implements AutoCloseable {
         checkLight(world, from);
         Objects.checkFromIndexSize(at, LIGHT, light.length);
         synchronized (state) {
-            if (nativeReadLight(state.open(), sky ? 1 : 0, world, from, light, at) != 0) {
+            if (SectionCoderJniBinding.nativeReadLight(state.open(), sky ? 1 : 0, world, from, light, at) != 0) {
                 throw new IllegalStateException("Celeris: light could not be coded");
             }
         }
@@ -359,40 +358,4 @@ public final class SectionCoder implements AutoCloseable {
     public void close() {
         cleanable.clean();
     }
-
-    // celeris_section_coder.h says what each does.
-
-    private static native long nativeCreate(long seed);
-
-    private static native void nativeFree(long coder);
-
-    private static native void nativeStart(long coder);
-
-    private static native int nativeOpen(long coder, byte[] in, int from, int size);
-
-    private static native int nativeFinish(long coder);
-
-    private static native void nativeTake(long coder, byte[] out, int at);
-
-    private static native int nativeFlag(long coder, int writes, int context, int value);
-
-    private static native int nativeNumber(long coder, int writes, int bits, int value);
-
-    private static native int nativeUnpack(byte[] in, int at, int bits, int size, char[] world, int from);
-
-    private static native long nativeTakeBlocks(long coder, char[] world, int from, char[] palette, int size, int[] counts);
-
-    private static native int nativeWriteBlocks(long coder, char[] palette, int size);
-
-    private static native int nativeReadBlocks(long coder, char[] world, int from, char[] palette, int size, int[] counts, int bits, byte[] out, int at);
-
-    private static native void nativeGround(long coder);
-
-    private static native long nativeTakeLight(long coder, byte[] light, int at);
-
-    private static native int nativeWriteLight(long coder, int sky, char[] world, int from);
-
-    private static native void nativePassLight(long coder);
-
-    private static native int nativeReadLight(long coder, int sky, char[] world, int from, byte[] light, int at);
 }
