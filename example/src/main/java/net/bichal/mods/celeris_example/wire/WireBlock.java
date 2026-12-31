@@ -25,7 +25,7 @@ import org.jetbrains.annotations.NotNull;
  * run of wires, same 15-to-0 falloff as vanilla redstone.
  *
  * <p>No block entity -- all state (signal level, source flag) lives
- * off-heap in {@link DiscreteNodeStore},
+ * in {@link DiscreteNodeStore},
  * owned by {@link WireNetworkManager}. This block only translates
  * placement/removal/neighbor events into graph calls and mirrors the
  * result back onto {@link #POWER} for rendering.

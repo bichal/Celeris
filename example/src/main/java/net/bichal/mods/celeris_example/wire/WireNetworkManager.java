@@ -25,7 +25,7 @@ import java.util.Map;
  * <p>
  * {@link #forLevel} lazily creates an instance per dimension and keeps
  * it for the dimension's lifetime; {@link #unload} tears it down when the
- * level unloads, freeing {@link DiscreteNodeStore}'s off-heap allocation.
+ * level unloads, letting {@link DiscreteNodeStore} go.
  */
 public final class WireNetworkManager implements AutoCloseable {
 

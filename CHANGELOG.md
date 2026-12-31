@@ -20,6 +20,11 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 - Freeing memory of the FFM backend no longer stops every thread of the game for a moment: the last blocks are kept for the next
   allocations. With 60 threads it went from 45 µs to less than one, and `BufferCodec` takes a seventh of the time for 4 KB.
 
+- Signals spread in a quarter of the time: `NetworkTopologyImpl` keeps the neighbors of each node instead of looking them up at every
+  step, and `DiscreteNodeStore` is an array. A lever turned on and off in a field of 4096 wires took 93 µs, and takes 22.
+- `MpscRingBuffer` keeps its slots in an array instead of the memory of a backend: an item takes 10 ns, and not 17 (19 with FFM).
+  `LongRingDirtyQueue` and `AsyncResultQueue` gain from it.
+
 ### Fixed
 
 - The FFM binding of the physics kernel no longer keeps the garbage collector waiting until a call ends.

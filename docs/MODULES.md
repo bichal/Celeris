@@ -248,14 +248,14 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 
 | Class | What for | Its parts |
 |---|---|---|
-| `MpscRingBuffer` | Fixed-capacity off-heap lock-free multi-producer / single-consumer ring of fixed-width slots, 8-byte values on a fast path.<br>*Thread:* any number of producers; exactly one consumer.<br>*Keeps:* one backend allocation freed by `close()`; a static per-thread bounce array for cross-backend copies.<br>*If it fails:* full ring returns false/-1; a reserved slot that is never published stalls the consumer. | `tryPublish`: publishes a value, false when full<br>`tryConsume`: takes the next value or a sentinel<br>`tryConsumeBatch`: drains many with one cursor release<br>`reserveSlot` / `publishReserved` / `publishReservedNoPayload`: two-step publish for side arrays keyed by slot<br>`peekIndexedNoPayload` / `releaseConsumedNoPayload`: two-step consume<br>`size`: approximate backlog |
+| `MpscRingBuffer` | Fixed-capacity lock-free multi-producer / single-consumer ring of fixed-width slots, 8-byte values on a fast path.<br>*Thread:* any number of producers; exactly one consumer.<br>*Keeps:* one `long[]` until `close()`.<br>*If it fails:* full ring returns false/-1; a reserved slot that is never published stalls the consumer. | `tryPublish`: publishes a value, false when full<br>`tryConsume`: takes the next value or a sentinel<br>`tryConsumeBatch`: drains many with one cursor release<br>`reserveSlot` / `publishReserved` / `publishReservedNoPayload`: two-step publish for side arrays keyed by slot<br>`peekIndexedNoPayload` / `releaseConsumedNoPayload`: two-step consume<br>`size`: approximate backlog |
 
 ### [`core/dirty/`](../src/main/java/net/bichal/mods/celeris/core/dirty/): What has to be looked at again
 
 | Class | What for | Its parts |
 |---|---|---|
 | `DirtyQueue` | Interface for a deduplicated queue of dense node indices awaiting re-evaluation. | `markDirty`: enqueue, no-op if pending<br>`poll`: next index or -1<br>`isIdle` / `pendingCount`: backlog state |
-| `LongRingDirtyQueue` | `DirtyQueue` over `MpscRingBuffer` with a chunked presence bitset.<br>*Thread:* `markDirty` from any thread, `poll` from one.<br>*Keeps:* an off-heap ring (default 65536 slots), freed by `close()`.<br>*If it fails:* a full ring spills to an on-heap overflow list; nothing is dropped. | `markDirty`: sets the bit, publishes or spills<br>`poll`: ring first, then overflow; clears the bit<br>`close`: frees the ring |
+| `LongRingDirtyQueue` | `DirtyQueue` over `MpscRingBuffer` with a chunked presence bitset.<br>*Thread:* `markDirty` from any thread, `poll` from one.<br>*Keeps:* a ring (default 65536 slots) until `close()`.<br>*If it fails:* a full ring spills to an on-heap overflow list; nothing is dropped. | `markDirty`: sets the bit, publishes or spills<br>`poll`: ring first, then overflow; clears the bit<br>`close`: frees the ring |
 
 ### [`core/format/`](../src/main/java/net/bichal/mods/celeris/core/format/): Headers of saved data
 
@@ -277,7 +277,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `NodeIdCodec` | Converts between a packed world position and `NodeId`. | `of`: wrap<br>`toPackedPosition`: unwrap |
 | `ConnectionMask` | Six-bit record of which directions a node connects to; other bits are dropped. | `has` / `with` / `count`: bit operations |
 | `NetworkTopology` | Interface for node adjacency shared by the segmented and discrete graphs. | `addNode` / `removeNode` / `updateConnections`: mutate<br>`denseIndexOf` / `nodeIdAt`: id and dense index<br>`neighborDenseIndices`: reciprocal neighbours into an int array<br>`denseCapacity`: size for parallel arrays |
-| `NetworkTopologyImpl` | Array-backed topology with a fastutil id map and reuse of freed indices.<br>*Thread:* not thread-safe.<br>*If it fails:* unknown ids give -1, `NONE` or no neighbours. | `addNode`: insert or update<br>`removeNode`: frees the index for reuse<br>`neighborDenseIndices`: mask walk, one hash probe per bit |
+| `NetworkTopologyImpl` | Array-backed topology with a fastutil id map, the neighbors of each node and reuse of freed indices.<br>*Thread:* not thread-safe.<br>*If it fails:* unknown ids give -1, `NONE` or no neighbours. | `addNode`: insert or update<br>`removeNode`: frees the index for reuse<br>`neighborDenseIndices`: reads what is kept<br>`join`: brings a node and its neighbors up to date |
 
 ### [`graph/segmented/`](../src/main/java/net/bichal/mods/celeris/graph/segmented/): Networks of straight runs (pipes)
 
@@ -300,7 +300,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `DiscreteGraph` | Contract for a network where every node holds its own signal level (0-15).<br>*Thread:* server thread. | `addNode` / `removeNode` / `updateConnections`: change the topology<br>`setSourceLevel`: makes a node a source with a fixed level<br>`clearSource`: back to an ordinary node<br>`signalLevelAt`: reads a level<br>`addListener`: subscribes to level changes |
 | `DiscreteGraphImpl` | Default graph over `NetworkTopology`, `DiscreteNodeStore`, `DirtyQueue` and the solver; it never propagates by itself.<br>*Thread:* server thread.<br>*Keeps:* nothing of its own; the caller closes the node store and the queue it passed in. | `solver` / `dirtyQueue`: what the pipeline solver drives<br>`addNode`: registers a node, or registers it again and reports what it lost<br>`updateConnections`: nothing to do if they are the same<br>`setSourceLevel`: writes the level and notifies at once |
 | `DiscreteGraphListener` | Callback for a node whose level changed.<br>*Thread:* the propagating or mutating thread. | `onLevelChanged`: id, old level, new level |
-| `DiscreteNodeStore` | One off-heap byte per dense node index: level and source bit.<br>*Thread:* server thread.<br>*Keeps:* one `MemoryBackend` allocation, freed by `close`. | `packedState`: both fields in one read<br>`signalLevel` / `setSignalLevel`: level<br>`setSource`: source bit<br>`clear`: zeroes a slot<br>`ensureCapacity`: grows the block |
+| `DiscreteNodeStore` | One byte per dense node index: level and source bit.<br>*Thread:* server thread.<br>*Keeps:* one array until `close`. | `packedState`: both fields in one read<br>`signalLevel` / `setSignalLevel`: level<br>`setSource`: source bit<br>`clear`: zeroes a slot<br>`ensureCapacity`: grows the array |
 | `PropagationBudget` | Cap on the nodes one propagation pass takes. | `maxNodesPerPass`: the cap<br>`standard`: 4096 |
 | `SignalSolver` | Brings levels up to date as the game's light does: what lost its source goes dark first, then the light that is left comes back in from the strongest. Looks only at what changes and what is next to it.<br>*Thread:* server thread.<br>*Keeps:* scratch arrays sized to the budget and a table by dense index.<br>*If it fails:* nodes beyond the budget stay dirty for the next pass. | `propagate`: one pass, returns how many nodes have another level<br>`darkenIfUnfed` / `light`: the two halves<br>`report`: tells listeners once per node, with the level it had |
 
@@ -389,7 +389,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 
 | Class | What for | Its parts |
 |---|---|---|
-| `AsyncResultQueue` | Hands results from worker threads to one consumer thread without per-item allocation.<br>*Thread:* `offer` any; `drainTo` one.<br>*Keeps:* off-heap ring, freed by `close`.<br>*If it fails:* `offer` returns false when full. | `offer`: reserves a slot, stores the object, publishes<br>`drainTo`: consumes up to `maxItems` in order<br>`capacity`: power of two<br>`close`: frees the ring |
+| `AsyncResultQueue` | Hands results from worker threads to one consumer thread without per-item allocation.<br>*Thread:* `offer` any; `drainTo` one.<br>*Keeps:* a ring until `close`.<br>*If it fails:* `offer` returns false when full. | `offer`: reserves a slot, stores the object, publishes<br>`drainTo`: consumes up to `maxItems` in order<br>`capacity`: power of two<br>`close`: frees the ring |
 
 ### [`framework/ticking/`](../src/main/java/net/bichal/mods/celeris/framework/ticking/): Skipping ticks
 
@@ -523,6 +523,7 @@ This page is here so that nothing is written twice, in Celeris or in the mods th
 | `GraphTestSupport` | Helper for graph tests: grid positions, direction masks, line builders, single-segment asserts, and a timed allocation-free tick assert. |
 | `LoadFailuresTest` | Proves the load failure list is formatted as text and that causes are unwrapped. |
 | `LongRingDirtyQueueTest` | Proves the dirty queue dedupes pending marks, accepts a re-mark after poll, grows past 64 bits, and loses no mark in a 400k-item producer race. |
+| `NetworkTopologyTest` | Proves the kept neighbours are those that both masks say, through 20,000 random edits. |
 | `MemoryBackendTest` | Proves each backend reuses handles, grows its table, aligns, refuses size overflow and bad bounds, honours fill and closed state, and survives 4-thread alloc and free. |
 | `MemoryBackends` | Helper that lists the memory backends available on this Minecraft version. |
 | `MemoryBusTest` | Proves memory channels are isolated, closing a bus frees its channels, and bad sizes are refused. |

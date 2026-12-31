@@ -25,8 +25,8 @@ import java.util.function.Consumer;
  * object living in a fixed, pre-sized array instead of a fresh node.
  *
  * <h2>How results are stored</h2>
- * Result objects are ordinary Java objects and can't live in the ring
- * buffer's off-heap memory, so they're held in a fixed-size {@link
+ * Result objects can't live in the ring buffer, which holds numbers only, so
+ * they're held in a fixed-size {@link
  * AtomicReferenceArray}, one slot per ring slot. {@link #offer} reserves a
  * slot via {@link MpscRingBuffer#reserveSlot}, writes the object into
  * {@code slots[index]}, <i>then</i> publishes via {@link
