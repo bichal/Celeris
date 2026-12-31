@@ -15,6 +15,17 @@ grouped as Added, Changed, Deprecated, Removed, Fixed and Security. Versions fol
 - `core.memory.SectionCoder`: codes the blocks and the light of chunk sections by what each block is next to, in native code. It also gives
   a hash of each section, so that one that was sent before need not be sent again.
 
+### Changed
+
+- Freeing memory of the FFM backend no longer stops every thread of the game for a moment: the last blocks are kept for the next
+  allocations. With 60 threads it went from 45 µs to less than one, and `BufferCodec` takes a seventh of the time for 4 KB.
+
+### Fixed
+
+- The FFM binding of the physics kernel no longer keeps the garbage collector waiting until a call ends.
+- Up to Java 21, compressing or decompressing a large array with libdeflate kept the garbage collector out until it was done, and with it
+  every thread that needed memory: up to 160 ms for 8 MB. Arrays of more than 32 KB are now worked on as a copy, which takes as long.
+
 ## [0.4.5] - 2026-12-29
 
 Mods compiled against 0.4.0 run on it unless they use something listed under Removed.

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.TestFactory;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -18,6 +19,7 @@ class MemoryBackendTest {
     Stream<DynamicTest> everyBackend() {
         return Stream.of(
                 onEach("aHandleNeverReachesTheNextAllocationInItsSlot", this::aHandleNeverReachesTheNextAllocationInItsSlot),
+                onEach("memoryThatWasFreedComesBackEmptyAndNoLarger", this::memoryThatWasFreedComesBackEmptyAndNoLarger),
                 onEach("theTableGrows", this::theTableGrows),
                 onEach("everyPowerOfTwoIsAnAlignment", this::everyPowerOfTwoIsAnAlignment),
                 onEach("sizesThatOverflowAreRefused", this::sizesThatOverflowAreRefused),
@@ -55,6 +57,34 @@ class MemoryBackendTest {
             backend.free(0L);
             backend.setLong(live, 8, 7L);
             assertEquals(7L, backend.getLong(live, 8), "freeing stale handles leaves the live one alone");
+        }
+    }
+
+    private void memoryThatWasFreedComesBackEmptyAndNoLarger(MemoryBackend backend) {
+        try (backend) {
+            Random random = new Random(5);
+            List<long[]> live = new ArrayList<>();
+            for (int i = 0; i < 3000; i++) {
+                if (live.size() > 20 || !live.isEmpty() && random.nextInt(3) == 0) {
+                    long[] one = live.remove(random.nextInt(live.size()));
+                    for (long at = 0; at < one[1]; at += 509) {
+                        assertEquals((byte) one[0], backend.getByte(one[0], at), "nobody else writes here");
+                    }
+                    backend.free(one[0]);
+                    continue;
+                }
+                int size = 1 + random.nextInt(random.nextInt(50) == 0 ? 3 << 20 : 20_000), alignment = 1 << random.nextInt(9);
+                long handle = backend.allocate(size, alignment);
+                if (backend.supportsRawAddress()) {
+                    assertEquals(0L, backend.rawAddress(handle, 0, size) % alignment);
+                }
+                byte[] all = new byte[size];
+                backend.copyToHeap(handle, 0, all, 0, size);
+                assertArrayEquals(new byte[size], all);
+                assertThrows(IndexOutOfBoundsException.class, () -> backend.getByte(handle, size));
+                backend.fill(handle, 0, size, (byte) handle);
+                live.add(new long[] {handle, size});
+            }
         }
     }
 

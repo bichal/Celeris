@@ -9,7 +9,9 @@ import java.util.Arrays;
 
 /**
  * Fast path: backs every handle with a real {@link MemorySegment}, each in
- * its own shared {@link Arena} so {@link #free} reclaims memory immediately.
+ * its own shared {@link Arena} so {@link #free} can reclaim it on its own.
+ * Closing such an arena stops every thread of the JVM for a moment, so the last
+ * few blocks that were freed are kept and given out again instead.
  * Only constructed after {@code CelerisRuntime} has confirmed FFM is
  * actually usable on this JVM -- this class assumes {@code java.lang.foreign}
  * is available and makes no attempt to degrade gracefully itself.
@@ -37,10 +39,11 @@ public final class FfmMemoryBackend implements MemoryBackend {
             MethodHandles.memorySegmentViewVarHandle(ValueLayout.JAVA_INT);
     //?}
 
-    // Handle table (see HandleSlots). Each handle owns its own shared Arena
-    // (parallel `arenas` array) so free() reclaims memory eagerly and any late
-    // access through a freed handle fails fast with IllegalStateException
-    // instead of silently reading dead memory.
+    // Handle table (see HandleSlots). Each handle owns a Block with its own
+    // shared Arena (parallel `blocks` array). Any late access through a freed
+    // handle fails fast with IllegalStateException: the generation has changed.
+    // One that had already resolved its segment reads memory that is still
+    // mapped, or fails too where the arena has been closed.
     //
     // Readers never lock: `table` is a volatile reference to arrays that are
     // only ever published whole (copy-on-grow). Element stores go through a
@@ -56,23 +59,75 @@ public final class FfmMemoryBackend implements MemoryBackend {
 
     private volatile Table table = new Table(
             new MemorySegment[HandleSlots.INITIAL_CAPACITY], new int[HandleSlots.INITIAL_CAPACITY]);
-    private Arena[] arenas = new Arena[HandleSlots.INITIAL_CAPACITY];
+    private Block[] blocks = new Block[HandleSlots.INITIAL_CAPACITY];
     private final HandleSlots slots = new HandleSlots();
     private final Object tableLock = new Object();
     private boolean closed;
 
+    /** Memory, and the arena that it is alone in. */
+    private record Block(Arena arena, MemorySegment memory) {
+    }
+
+    /** The most blocks that are kept for the next allocations, and the most bytes in all of them. */
+    private static final int MAX_SPARE_BLOCKS = 16;
+    private static final long MAX_SPARE_BYTES = 8L << 20;
+    private static final Block[] NOTHING = {};
+
+    /** Blocks that were freed, the last one at the end. Guarded by {@link #tableLock}, as what follows. */
+    private final Block[] spare = new Block[MAX_SPARE_BLOCKS];
+    private int spareCount;
+    private long spareBytes;
+
     @Override
     public long allocate(long byteSize, long alignment) {
-        Arena arena = Arena.ofShared();
+        if (byteSize < 0 || alignment <= 0 || Long.bitCount(alignment) != 1) {
+            throw new IllegalArgumentException("Celeris: cannot allocate " + byteSize + " bytes aligned to " + alignment);
+        }
+        Block block = takeSpare(byteSize, alignment);
+        if (block == null) {
+            Arena arena = Arena.ofShared();
+            try {
+                block = new Block(arena, arena.allocate(byteSize, alignment));
+            } catch (Throwable t) {
+                arena.close(); // out of memory
+                throw t;
+            }
+        }
         try {
-            return register(arena, arena.allocate(byteSize, alignment));
+            MemorySegment segment = block.memory();
+            if (segment.byteSize() != byteSize) {
+                segment = segment.asSlice(0L, byteSize);
+            }
+            return register(block, segment);
         } catch (Throwable t) {
-            arena.close(); // out of memory, or the backend is closed
+            block.arena().close(); // the backend is closed
             throw t;
         }
     }
 
-    private long register(Arena arena, MemorySegment segment) {
+    /** A kept block that is large enough, but not twice as large as it need be, with zeros in the part asked for; or null. */
+    private Block takeSpare(long byteSize, long alignment) {
+        Block found = null;
+        synchronized (tableLock) {
+            for (int i = spareCount - 1; i >= 0; i--) {
+                MemorySegment memory = spare[i].memory();
+                long size = memory.byteSize();
+                if (size >= byteSize && size >> 1 <= byteSize && (memory.address() & (alignment - 1)) == 0L) {
+                    found = spare[i];
+                    System.arraycopy(spare, i + 1, spare, i, --spareCount - i);
+                    spare[spareCount] = null;
+                    spareBytes -= size;
+                    break;
+                }
+            }
+        }
+        if (found != null) {
+            found.memory().asSlice(0L, byteSize).fill((byte) 0);
+        }
+        return found;
+    }
+
+    private long register(Block block, MemorySegment segment) {
         synchronized (tableLock) {
             if (closed) {
                 throw new IllegalStateException("FfmMemoryBackend is closed");
@@ -82,12 +137,12 @@ public final class FfmMemoryBackend implements MemoryBackend {
             if (slot >= t.segments().length) {
                 int newLen = t.segments().length << 1;
                 Table grown = new Table(Arrays.copyOf(t.segments(), newLen), Arrays.copyOf(t.generations(), newLen));
-                arenas = Arrays.copyOf(arenas, newLen);
+                blocks = Arrays.copyOf(blocks, newLen);
                 table = t = grown; // volatile publish of the whole table
             }
             slots.take();
             int generation = HandleSlots.nextGeneration(t.generations()[slot]);
-            arenas[slot] = arena;
+            blocks[slot] = block;
             t.generations()[slot] = generation;
             // Release store orders the generation write before the segment becomes visible.
             SEGMENT_ELEMENT.setRelease(t.segments(), slot, segment);
@@ -98,28 +153,49 @@ public final class FfmMemoryBackend implements MemoryBackend {
     @Override
     public void free(long handle) {
         int slot = HandleSlots.slot(handle);
-        Arena arena;
+        Block[] toClose;
         synchronized (tableLock) {
             Table t = table;
-            if (slot < 0 || slot >= arenas.length || arenas[slot] == null
+            if (slot < 0 || slot >= blocks.length || blocks[slot] == null
                     || t.generations()[slot] != HandleSlots.generation(handle)) {
                 return; // stale, already freed, or never allocated -- idempotent
             }
             slots.release(slot);
-            arena = arenas[slot];
-            arenas[slot] = null;
+            Block block = blocks[slot];
+            blocks[slot] = null;
             SEGMENT_ELEMENT.setRelease(t.segments(), slot, null);
+            toClose = keep(block);
         }
         // Closing a shared arena waits for in-flight accesses on other threads
         // to drain and then unmaps -- done outside the table lock so allocate()
         // on other threads is not stalled by it.
-        arena.close();
+        closeAll(toClose);
+    }
+
+    /** Keeps the block for later, and returns those that there is no room for any more: the oldest ones, or itself if it is large. */
+    private Block[] keep(Block block) {
+        long size = block.memory().byteSize();
+        if (size > MAX_SPARE_BYTES / 2) {
+            return new Block[] {block};
+        }
+        int out = 0;
+        long bytes = spareBytes + size;
+        while (spareCount - out == MAX_SPARE_BLOCKS || bytes > MAX_SPARE_BYTES) {
+            bytes -= spare[out++].memory().byteSize();
+        }
+        Block[] oldest = out == 0 ? NOTHING : Arrays.copyOf(spare, out);
+        System.arraycopy(spare, out, spare, 0, spareCount - out);
+        Arrays.fill(spare, spareCount - out, spareCount, null);
+        spareCount -= out;
+        spare[spareCount++] = block;
+        spareBytes = bytes;
+        return oldest;
     }
 
     /**
      * Raw segment behind {@code handle} (used by native downcalls and the SIMD lane bridge). Lock-free:
      * one volatile read of the table and one acquire read of its element. A segment freed right after
-     * that has its arena closed, so the access throws {@link IllegalStateException}.
+     * that stays mapped, or has its arena closed, and then the access throws {@link IllegalStateException}.
      */
     public MemorySegment segmentOf(long handle) {
         Table t = table;
@@ -264,19 +340,28 @@ public final class FfmMemoryBackend implements MemoryBackend {
 
     @Override
     public void close() {
-        Arena[] toClose;
+        Block[] toClose, kept;
         synchronized (tableLock) {
             if (closed) {
                 return;
             }
             closed = true;
-            toClose = arenas;
-            arenas = new Arena[0];
+            toClose = blocks;
+            blocks = new Block[0];
+            kept = Arrays.copyOf(spare, spareCount);
+            Arrays.fill(spare, null);
+            spareCount = 0;
+            spareBytes = 0L;
             table = new Table(new MemorySegment[0], new int[0]);
         }
-        for (Arena a : toClose) {
-            if (a != null) {
-                a.close();
+        closeAll(toClose);
+        closeAll(kept);
+    }
+
+    private static void closeAll(Block[] blocks) {
+        for (Block block : blocks) {
+            if (block != null) {
+                block.arena().close();
             }
         }
     }
